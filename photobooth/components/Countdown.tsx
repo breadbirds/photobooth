@@ -1,13 +1,17 @@
 'use client';
 
+import { displayFont } from "./frame";
+
 type CountdownProps = {
   value: number;
 };
 
 export default function Countdown({ value }: CountdownProps) {
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/25">
-      <div className="flex h-36 w-36 items-center justify-center rounded-full border-4 border-white bg-black/40 text-7xl font-bold text-white shadow-2xl">
+    <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/15">
+      <div
+        className={`${displayFont.className} kitsch-text text-[30vmin] leading-none text-[#ff4fa0] drop-shadow-[0_1.5vmin_0_rgba(29,27,75,0.35)]`}
+      >
         {value}
       </div>
     </div>

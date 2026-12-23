@@ -3,6 +3,7 @@
 import QRCode from "qrcode";
 import Image from "next/image";
 import { useEffect, useState } from "react";
+import { displayFont } from "./frame";
 
 type QRModalProps = {
   image: string;
@@ -10,9 +11,11 @@ type QRModalProps = {
   onClose: () => void;
 };
 
+const QR_SECONDS = 60;
+
 export default function QRModal({ image, url, onClose }: QRModalProps) {
   const [qrImage, setQrImage] = useState("");
-  const [secondsLeft, setSecondsLeft] = useState(30);
+  const [secondsLeft, setSecondsLeft] = useState(QR_SECONDS);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -21,7 +24,7 @@ export default function QRModal({ image, url, onClose }: QRModalProps) {
     QRCode.toDataURL(url, {
       errorCorrectionLevel: "M",
       margin: 1,
-      width: 160,
+      width: 480,
     })
       .then((dataUrl) => {
         if (active) {
@@ -30,7 +33,7 @@ export default function QRModal({ image, url, onClose }: QRModalProps) {
       })
       .catch(() => {
         if (active) {
-          setError("QR generation failed. Please try again.");
+          setError("QR을 만들지 못했어요. 다시 찍어 주세요.");
         }
       });
 
@@ -40,7 +43,7 @@ export default function QRModal({ image, url, onClose }: QRModalProps) {
   }, [url]);
 
   useEffect(() => {
-    const closeTimer = window.setTimeout(onClose, 30000);
+    const closeTimer = window.setTimeout(onClose, QR_SECONDS * 1000);
     const interval = window.setInterval(() => {
       setSecondsLeft((current) => Math.max(0, current - 1));
     }, 1000);
@@ -52,35 +55,38 @@ export default function QRModal({ image, url, onClose }: QRModalProps) {
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="grid w-full max-w-2xl gap-6 rounded-lg bg-white p-5 shadow-2xl sm:grid-cols-2">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1b4b]/70 p-[4vmin]">
+      <div
+        className={`${displayFont.className} flex max-h-full flex-wrap items-center justify-center gap-[4vmin] rounded-[5vmin] border-[3px] border-[#1d1b4b] bg-[#fff8ee] p-[4vmin] text-[#1d1b4b] shadow-[0_8px_0_#1d1b4b]`}
+      >
         <Image
           src={image}
-          alt="Captured photo preview"
+          alt="촬영한 사진"
           width={640}
           height={360}
           unoptimized
-          className="h-full max-h-80 w-full rounded-md bg-zinc-100 object-contain"
+          className="max-h-[50vmin] w-auto max-w-[70vmin] -rotate-2 rounded-[2vmin] border-[1.2vmin] border-white object-contain shadow-[0_6px_0_#1d1b4b]"
         />
-        <div className="flex flex-col items-center justify-center gap-4 text-center">
+        <div className="flex flex-col items-center gap-[2vmin] text-center">
+          <p className="text-[max(1.5rem,4.5vmin)] leading-tight text-[#ff4fa0]">QR 찍고 사진 받기!</p>
           {qrImage ? (
-            <Image src={qrImage} alt="Download QR code" width={160} height={160} unoptimized />
+            <Image
+              src={qrImage}
+              alt="사진 다운로드 QR 코드"
+              width={480}
+              height={480}
+              unoptimized
+              className="h-[36vmin] w-[36vmin] rounded-[2vmin] border-[3px] border-[#1d1b4b] bg-white p-[1vmin]"
+            />
           ) : (
-            <div className="flex h-40 w-40 items-center justify-center rounded-md bg-zinc-100 text-sm text-zinc-500">
-              Preparing QR
+            <div className="flex h-[36vmin] w-[36vmin] items-center justify-center rounded-[2vmin] border-[3px] border-[#1d1b4b] bg-white text-[max(1rem,2.4vmin)]">
+              QR 만드는 중…
             </div>
           )}
-          <div>
-            <p className="text-lg font-semibold text-zinc-950">Download by QR</p>
-            <p className="mt-1 text-sm text-zinc-600">Time left: {secondsLeft}s</p>
-          </div>
-          {error ? <p className="text-sm text-red-600">{error}</p> : null}
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-800 transition hover:bg-zinc-100"
-          >
-            Close
+          <p className="text-[max(1rem,2.6vmin)]">{secondsLeft}초 뒤 사진이 사라져요</p>
+          {error ? <p className="text-[max(1rem,2.4vmin)] text-[#ff3b5c]">{error}</p> : null}
+          <button type="button" onClick={onClose} className="dock-button bg-[#ffd60a]">
+            다 받았어요 · 새로 찍기
           </button>
         </div>
       </div>

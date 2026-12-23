@@ -39,7 +39,7 @@ export async function POST(request: Request) {
         const redis = await getRedisClient();
         await redis.setEx(
             photoKey,
-            30, // TTL: 30 seconds
+            70, // TTL: QR 모달 60초 + 마지막 순간 스캔 여유 10초
             JSON.stringify({
                 image: `data:image/jpeg;base64,${base64}`,
                 contentType: 'image/jpeg',

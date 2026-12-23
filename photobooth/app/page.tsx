@@ -21,7 +21,7 @@ export default function Home() {
   };
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-zinc-100 px-4 py-8 text-zinc-950">
+    <main className="h-dvh w-screen overflow-hidden bg-zinc-950">
       {viewState === "preview" && photo ? (
         <PhotoResult image={photo} onRetake={handleRetake} />
       ) : (

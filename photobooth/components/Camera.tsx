@@ -4,6 +4,7 @@ import { FilesetResolver, GestureRecognizer, type GestureRecognizerResult, type 
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Countdown from "./Countdown";
+import { displayFont, drawFrame, loadStickerImage, prepareFrame } from "./frame";
 
 type CameraProps = {
   onCapture: (image: string) => void;
@@ -17,7 +18,7 @@ const VIDEO_WIDTH = 1280;
 const VIDEO_HEIGHT = 720;
 const V_TRIGGER_DELAY_MS = 300;
 const COUNTDOWN_START = 3;
-const STICKER_RENDER_SIZE = 96;
+const STICKER_SCALE = 0.18; // 화면 짧은 변 대비 스티커 크기 (미리보기 = 사진)
 const HEART_BURST_DURATION_MS = 1000;
 const HEART_BURST_INTERVAL_MS = 450;
 const GESTURE_SCORE_THRESHOLD = 0.65;
@@ -54,33 +55,15 @@ type HeartBurst = {
 };
 
 const STICKERS: Sticker[] = [
-  { id: "flower", label: "Flower", src: "/stickers/flower.svg" },
-  { id: "sparkle", label: "Sparkle", src: "/stickers/sparkle.svg" },
-  { id: "heart", label: "Heart", src: "/stickers/heart.svg" },
-  { id: "bow", label: "Bow", src: "/stickers/bow.svg" },
-  { id: "sunglasses", label: "Cool", src: "/stickers/sunglasses.svg" },
+  { id: "heart", label: "하트", src: "/stickers/heart.svg" },
+  { id: "sparkle", label: "반짝이", src: "/stickers/sparkle.svg" },
+  { id: "flower", label: "꽃", src: "/stickers/flower.svg" },
+  { id: "smiley", label: "스마일", src: "/stickers/smiley.svg" },
+  { id: "bow", label: "리본", src: "/stickers/bow.svg" },
+  { id: "sunglasses", label: "선글라스", src: "/stickers/sunglasses.svg" },
+  { id: "cap", label: "학사모", src: "/stickers/cap.svg" },
+  { id: "eyes", label: "눈", src: "/stickers/eyes.svg" },
 ];
-
-const stickerImageCache = new Map<string, Promise<HTMLImageElement>>();
-
-function loadStickerImage(src: string) {
-  const cached = stickerImageCache.get(src);
-
-  if (cached) {
-    return cached;
-  }
-
-  const promise = new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new window.Image();
-    image.decoding = "async";
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error(`Failed to load sticker image: ${src}`));
-    image.src = src;
-  });
-
-  stickerImageCache.set(src, promise);
-  return promise;
-}
 
 function hasGesture(results: GestureRecognizerResult, gestureName: string) {
   return results.gestures.some((handGestures) =>
@@ -179,6 +162,7 @@ export default function Camera({ onCapture }: CameraProps) {
   const previewRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement>(null);
+  const frameCanvasRef = useRef<HTMLCanvasElement>(null);
   const hasCapturedRef = useRef(false);
   const captureTriggeredRef = useRef(false);
   const vTriggerPendingRef = useRef(false);
@@ -192,7 +176,7 @@ export default function Camera({ onCapture }: CameraProps) {
   const stateRef = useRef<ScreenState>("camera");
   const [screenState, setScreenState] = useState<ScreenState>("camera");
   const [countdown, setCountdown] = useState(COUNTDOWN_START);
-  const [message, setMessage] = useState("Detecting hands");
+  const [message, setMessage] = useState("카메라 준비 중…");
   const [error, setError] = useState("");
   const [stickers, setStickers] = useState<StickerInstance[]>([]);
   const [activeStickerId, setActiveStickerId] = useState<string | null>(null);
@@ -209,13 +193,25 @@ export default function Camera({ onCapture }: CameraProps) {
       {
         id,
         stickerId,
-        x: 0.76 + Math.min(current.length * 0.03, 0.16),
-        y: 0.74 + Math.min(current.length * 0.02, 0.12),
+        x: 0.3 + (current.length % 5) * 0.1,
+        y: 0.5 + (current.length % 2) * 0.08,
       },
     ]);
 
     setActiveStickerId(id);
     activeStickerIdRef.current = id;
+  }, []);
+
+  const removeSticker = useCallback((id: string) => {
+    setStickers((current) => current.filter((sticker) => sticker.id !== id));
+    setActiveStickerId(null);
+    activeStickerIdRef.current = null;
+  }, []);
+
+  const clearStickers = useCallback(() => {
+    setStickers([]);
+    setActiveStickerId(null);
+    activeStickerIdRef.current = null;
   }, []);
 
   const showHeartBurst = useCallback((hand: Landmark[]) => {
@@ -244,8 +240,8 @@ export default function Camera({ onCapture }: CameraProps) {
     }
 
     const bounds = preview.getBoundingClientRect();
-    const halfWidth = STICKER_RENDER_SIZE / 2;
-    const halfHeight = STICKER_RENDER_SIZE / 2;
+    const halfWidth = (Math.min(bounds.width, bounds.height) * STICKER_SCALE) / 2;
+    const halfHeight = halfWidth;
 
     const nextX = Math.min(
       Math.max(clientX - bounds.left - dragCenterOffsetRef.current.x, halfWidth),
@@ -299,13 +295,20 @@ export default function Camera({ onCapture }: CameraProps) {
 
     const video = videoRef.current;
     const canvas = captureCanvasRef.current;
+    const preview = previewRef.current;
 
-    if (!video || !canvas) {
+    if (!video || !canvas || !preview) {
       return;
     }
 
-    canvas.width = video.videoWidth || VIDEO_WIDTH;
-    canvas.height = video.videoHeight || VIDEO_HEIGHT;
+    // 화면에 보이는 영역(object-cover)과 똑같이 잘라서 저장한다.
+    const videoWidth = video.videoWidth || VIDEO_WIDTH;
+    const videoHeight = video.videoHeight || VIDEO_HEIGHT;
+    const bounds = preview.getBoundingClientRect();
+    const displayAspect = bounds.width / bounds.height;
+
+    canvas.width = Math.round(Math.min(videoWidth, videoHeight * displayAspect));
+    canvas.height = Math.round(Math.min(videoHeight, videoWidth / displayAspect));
 
     const context = canvas.getContext("2d");
 
@@ -313,13 +316,23 @@ export default function Camera({ onCapture }: CameraProps) {
       return;
     }
 
+    const now = Date.now();
+
     context.save();
-    context.translate(canvas.width, 0);
+    context.translate((canvas.width - videoWidth) / 2, (canvas.height - videoHeight) / 2);
+    context.save();
+    context.translate(videoWidth, 0);
     context.scale(-1, 1);
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    context.drawImage(video, 0, 0, videoWidth, videoHeight);
+    context.restore();
+    heartBurstsRef.current = filterActiveHeartBursts(heartBurstsRef.current, now);
+    drawHeartBursts(context, heartBurstsRef.current, videoWidth, videoHeight, now, true);
     context.restore();
 
     const composeStickers = async () => {
+      await prepareFrame();
+      drawFrame(context, canvas.width, canvas.height);
+
       for (const sticker of stickers) {
         const stickerAsset = STICKERS.find((item) => item.id === sticker.stickerId);
 
@@ -331,7 +344,7 @@ export default function Camera({ onCapture }: CameraProps) {
           const image = await loadStickerImage(stickerAsset.src);
           const stickerX = canvas.width * sticker.x;
           const stickerY = canvas.height * sticker.y;
-          const stickerSize = Math.round(Math.min(canvas.width, canvas.height) * 0.18);
+          const stickerSize = Math.round(Math.min(canvas.width, canvas.height) * STICKER_SCALE);
 
           context.save();
           context.shadowColor = "rgba(0, 0, 0, 0.25)";
@@ -348,10 +361,6 @@ export default function Camera({ onCapture }: CameraProps) {
           continue;
         }
       }
-
-      const now = Date.now();
-      heartBurstsRef.current = filterActiveHeartBursts(heartBurstsRef.current, now);
-      drawHeartBursts(context, heartBurstsRef.current, canvas.width, canvas.height, now, true);
 
       hasCapturedRef.current = true;
       onCapture(canvas.toDataURL("image/jpeg", 0.85));
@@ -372,7 +381,7 @@ export default function Camera({ onCapture }: CameraProps) {
     captureTriggeredRef.current = false;
     setScreenState("countdown");
     setCountdown(COUNTDOWN_START);
-    setMessage("Get ready");
+    setMessage("준비~ 주먹 쥐면 취소");
   }, []);
 
   const cancelCountdown = useCallback(() => {
@@ -386,7 +395,7 @@ export default function Camera({ onCapture }: CameraProps) {
     stateRef.current = "camera";
     setScreenState("camera");
     setCountdown(COUNTDOWN_START);
-    setMessage("Countdown canceled");
+    setMessage("취소했어요");
   }, []);
 
   useEffect(() => {
@@ -398,7 +407,7 @@ export default function Camera({ onCapture }: CameraProps) {
       setCountdown((current) => {
         if (current <= 1) {
           window.clearInterval(interval);
-          setMessage("Capture complete");
+          setMessage("찰칵!");
           return 0;
         }
 
@@ -452,6 +461,42 @@ export default function Camera({ onCapture }: CameraProps) {
       window.removeEventListener("pointercancel", handlePointerCancel);
     };
   }, [stopDragging, updateStickerPosition]);
+
+  useEffect(() => {
+    const preview = previewRef.current;
+    const canvas = frameCanvasRef.current;
+
+    if (!preview || !canvas) {
+      return;
+    }
+
+    let ready = false;
+
+    const render = () => {
+      const bounds = preview.getBoundingClientRect();
+      const ratio = window.devicePixelRatio || 1;
+
+      canvas.width = Math.round(bounds.width * ratio);
+      canvas.height = Math.round(bounds.height * ratio);
+
+      const context = canvas.getContext("2d");
+
+      if (context && ready) {
+        drawFrame(context, canvas.width, canvas.height);
+      }
+    };
+
+    const observer = new ResizeObserver(render);
+    observer.observe(preview);
+    void prepareFrame().then(() => {
+      ready = true;
+      render();
+    });
+
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -515,7 +560,7 @@ export default function Camera({ onCapture }: CameraProps) {
 
       if (!hasVictory) {
         if (!vTriggerPendingRef.current) {
-          setMessage("Show a V sign");
+          setMessage("브이 하면 찰칵!");
         }
         return;
       }
@@ -523,7 +568,7 @@ export default function Camera({ onCapture }: CameraProps) {
       if (stateRef.current === "camera") {
         if (!vTriggerPendingRef.current) {
           vTriggerPendingRef.current = true;
-          setMessage("V detected");
+          setMessage("브이 인식!");
           vTriggerTimeoutRef.current = window.setTimeout(() => {
             vTriggerTimeoutRef.current = null;
             if (stateRef.current === "camera" && vTriggerPendingRef.current) {
@@ -588,7 +633,7 @@ export default function Camera({ onCapture }: CameraProps) {
         recognizeFrame();
       } catch {
         if (active) {
-          setError("Camera permission is required. Please allow it in browser settings.");
+          setError("카메라 권한이 필요해요. 브라우저 설정에서 허용해 주세요.");
         }
       }
     };
@@ -612,29 +657,38 @@ export default function Camera({ onCapture }: CameraProps) {
   }, [cancelCountdown, showHeartBurst, startCountdown]);
 
   return (
-    <div className="flex w-full max-w-5xl flex-col gap-4">
-      <div ref={previewRef} className="relative overflow-hidden rounded-lg bg-zinc-950 shadow-xl">
-        <video
-          ref={videoRef}
-          className="aspect-video w-full scale-x-[-1] object-cover"
-          playsInline
-          muted
-        />
-        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full scale-x-[-1]" />
-        {stickers.map((sticker) => {
-          const stickerAsset = STICKERS.find((item) => item.id === sticker.stickerId);
+    <div ref={previewRef} className="relative h-dvh w-screen overflow-hidden bg-zinc-950">
+      <video
+        ref={videoRef}
+        className="h-full w-full scale-x-[-1] object-cover"
+        playsInline
+        muted
+      />
+      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full scale-x-[-1] object-cover" />
+      <canvas ref={frameCanvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+      {stickers.map((sticker) => {
+        const stickerAsset = STICKERS.find((item) => item.id === sticker.stickerId);
 
-          if (!stickerAsset) {
-            return null;
-          }
+        if (!stickerAsset) {
+          return null;
+        }
 
-          const isActiveSticker = activeSticker?.id === sticker.id;
+        const isActiveSticker = activeSticker?.id === sticker.id;
 
-          return (
+        return (
+          <div
+            key={sticker.id}
+            style={{
+              left: `${sticker.x * 100}%`,
+              top: `${sticker.y * 100}%`,
+              width: `${STICKER_SCALE * 100}vmin`,
+              height: `${STICKER_SCALE * 100}vmin`,
+            }}
+            className={`absolute -translate-x-1/2 -translate-y-1/2 ${isActiveSticker ? "z-30" : "z-20"}`}
+          >
             <button
-              key={sticker.id}
               type="button"
-              aria-label={`Drag ${stickerAsset.label}`}
+              aria-label={`${stickerAsset.label} 스티커 옮기기`}
               onPointerDown={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
@@ -650,63 +704,56 @@ export default function Camera({ onCapture }: CameraProps) {
               onLostPointerCapture={() => {
                 stopDragging();
               }}
-              style={{
-                left: `${sticker.x * 100}%`,
-                top: `${sticker.y * 100}%`,
-              }}
-              className={`absolute flex h-24 w-24 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-4 bg-white/20 shadow-2xl backdrop-blur-sm touch-none cursor-grab active:cursor-grabbing ${
-                isActiveSticker ? "z-30 border-white/95 ring-4 ring-white/35" : "z-20 border-white/80"
+              className={`h-full w-full touch-none cursor-grab rounded-[2vmin] drop-shadow-[0_4px_10px_rgba(0,0,0,0.25)] active:cursor-grabbing ${
+                isActiveSticker ? "outline-dashed outline-[3px] outline-white" : ""
               }`}
             >
               <Image
                 src={stickerAsset.src}
                 alt={stickerAsset.label}
-                width={96}
-                height={96}
+                width={512}
+                height={512}
+                draggable={false}
                 className="h-full w-full object-contain"
               />
             </button>
-          );
-        })}
-        {screenState === "countdown" ? <Countdown value={countdown} /> : null}
-      </div>
+            {isActiveSticker ? (
+              <button
+                type="button"
+                aria-label={`${stickerAsset.label} 스티커 지우기`}
+                onClick={() => removeSticker(sticker.id)}
+                className="absolute -right-[1.5vmin] -top-[1.5vmin] flex h-[5vmin] min-h-10 w-[5vmin] min-w-10 items-center justify-center rounded-full border-[3px] border-[#1d1b4b] bg-[#ff4fa0] text-[max(1.25rem,3vmin)] font-bold leading-none text-white shadow-[0_3px_0_#1d1b4b]"
+              >
+                ×
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
+      {screenState === "countdown" ? <Countdown value={countdown} /> : null}
       <canvas ref={captureCanvasRef} className="hidden" />
-      <div className="rounded-lg border border-zinc-200 bg-white px-4 py-3 shadow-sm">
-        <p className="mb-3 text-sm font-semibold text-zinc-700">Choose a sticker</p>
-        <div className="grid grid-cols-5 gap-2 sm:grid-cols-6">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveStickerId(null);
-              activeStickerIdRef.current = null;
-            }}
-            className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-              activeStickerId === null
-                ? "border-zinc-950 bg-zinc-950 text-white"
-                : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100"
-            }`}
-          >
-            <span className="text-2xl">×</span>
-            None
-          </button>
+      <div className="pointer-events-none absolute inset-x-0 bottom-[3vmin] z-40 flex flex-col items-center gap-[1.5vmin]">
+        <p className={`${displayFont.className} dock-chip ${error ? "bg-[#ff3b5c]" : "bg-[#ff4fa0]"}`}>
+          {error || message}
+        </p>
+        <div className="dock">
           {STICKERS.map((sticker) => (
             <button
               key={sticker.id}
               type="button"
+              aria-label={`${sticker.label} 스티커 붙이기`}
               onClick={() => addSticker(sticker.id)}
-              className="flex flex-col items-center justify-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100"
+              className="h-[7.5vmin] min-h-12 w-[7.5vmin] min-w-12 rounded-full transition hover:scale-110 active:scale-95"
             >
-              <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white p-2 shadow-sm">
-                <Image src={sticker.src} alt={sticker.label} width={64} height={64} className="h-full w-full object-contain" />
-              </span>
-              Add {sticker.label}
+              <Image src={sticker.src} alt={sticker.label} width={512} height={512} loading="eager" className="h-full w-full object-contain" />
             </button>
           ))}
+          {stickers.length > 0 ? (
+            <button type="button" onClick={clearStickers} className={`${displayFont.className} dock-button bg-white`}>
+              모두 지우기
+            </button>
+          ) : null}
         </div>
-      </div>
-      <div className="rounded-lg bg-white px-5 py-4 text-center shadow-sm">
-        <p className="text-lg font-semibold text-zinc-950">{message}</p>
-        {error ? <p className="mt-2 text-sm font-medium text-red-600">{error}</p> : null}
       </div>
     </div>
   );

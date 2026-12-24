@@ -1,0 +1,97 @@
+<!doctype html>
+<meta charset="utf-8" />
+<!--
+  프레임 축하 문구 이미지(public/frame-title.png) 생성기.
+  제주돌담체(얼리폰트)는 웹폰트 탑재에 별도 허락이 필요해서, 폰트 파일 대신 미리 그린 이미지를 쓴다.
+  문구·색을 바꾸면 폰트 TTF를 받아 아래처럼 다시 만든다:
+
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
+    --allow-file-access-from-files --default-background-color=00000000 \
+    --window-size=2500,720 --hide-scrollbars --timeout=5000 \
+    --screenshot=public/frame-title.png "file://$PWD/scripts/frame-title.html?font=file:///경로/EF_jejudoldam.ttf"
+-->
+<style>
+  html, body { margin: 0; background: transparent; }
+  canvas { display: block; }
+</style>
+<canvas id="canvas" width="2500" height="720"></canvas>
+<script>
+  const TOP = "SSAFY 16기";
+  const MAIN = "수료 축하합니다!";
+  const CREAM = "#fff6dc";
+  const NAVY = "#1d1b4b";
+  const SKY = "#7fcdf7"; // 16기 메인컬러
+  const SKY_DOT = "#4fb0ea";
+
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+  const centerX = canvas.width / 2;
+
+  function halftone(size) {
+    const tile = document.createElement("canvas");
+    const side = Math.round(size * 0.09);
+    const t = tile.getContext("2d");
+    tile.width = tile.height = side;
+    t.fillStyle = SKY;
+    t.fillRect(0, 0, side, side);
+    t.fillStyle = SKY_DOT;
+    [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]].forEach(([x, y]) => {
+      t.beginPath();
+      t.arc(x * side, y * side, side * 0.17, 0, Math.PI * 2);
+      t.fill();
+    });
+    return ctx.createPattern(tile, "repeat");
+  }
+
+  function draw() {
+    ctx.lineJoin = "round";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    // 윗줄 작은 글씨
+    ctx.font = "140px Title";
+    ctx.strokeStyle = CREAM;
+    ctx.lineWidth = 66;
+    ctx.strokeText(TOP, centerX, 130);
+    ctx.fillStyle = NAVY;
+    ctx.fillText(TOP, centerX, 130);
+
+    // 큰 글씨: 크림 바탕 → 남색 외곽선 → 망점 채움. 한 겹씩 전체를 그려야 옆 글자를 덮지 않는다.
+    const size = 320;
+    const chars = [...MAIN];
+    ctx.font = `${size}px Title`;
+    const widths = chars.map((char) => ctx.measureText(char).width);
+    const total = widths.reduce((sum, width) => sum + width, 0);
+    const fill = halftone(size);
+
+    ["backing", "outline", "fill"].forEach((pass) => {
+      let x = centerX - total / 2;
+      chars.forEach((char, index) => {
+        const direction = index % 2 === 0 ? -1 : 1;
+        ctx.save();
+        ctx.translate(x + widths[index] / 2, 440 + direction * size * 0.04);
+        ctx.rotate(direction * 0.06);
+        if (pass === "backing") {
+          ctx.strokeStyle = CREAM;
+          ctx.lineWidth = size * 0.5;
+          ctx.strokeText(char, 0, 0);
+        } else if (pass === "outline") {
+          ctx.strokeStyle = NAVY;
+          ctx.lineWidth = size * 0.13;
+          ctx.strokeText(char, 0, 0);
+        } else {
+          ctx.fillStyle = fill;
+          ctx.fillText(char, 0, 0);
+        }
+        ctx.restore();
+        x += widths[index];
+      });
+    });
+  }
+
+  const fontUrl = new URLSearchParams(location.search).get("font");
+  new FontFace("Title", `url("${fontUrl}")`).load().then((font) => {
+    document.fonts.add(font);
+    draw();
+  });
+</script>

@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SSAFY 17기 수료 포토부스",
+  title: "SSAFY 16기 수료 포토부스",
   description: "Gesture controlled photobooth",
 };
 

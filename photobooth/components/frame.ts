@@ -1,12 +1,16 @@
-import { Bagel_Fat_One } from "next/font/google";
+import { Bagel_Fat_One, Gaegu } from "next/font/google";
 
-export const displayFont = Bagel_Fat_One({ weight: "400", preload: false });
+// 레퍼런스: 통통한 풍선 글씨. 지금은 쓰지 않는다.
+export const bagelFatOne = Bagel_Fat_One({ weight: "400", preload: false });
 
-const TITLE = "SSAFY 17기";
-const SUBTITLE = "수료 축하합니다!";
+export const displayFont = Gaegu({ weight: "700", preload: false });
+
+const canvasFont = (size: number) => `${displayFont.style.fontWeight} ${size}px ${displayFont.style.fontFamily}`;
+
+// 축하 문구는 미리 그린 이미지다. 문구·색 변경은 scripts/frame-title.html 참고.
+const TITLE_IMAGE = "/frame-title.png";
 const NAVY = "#1d1b4b";
 const SHADOW = "rgba(29, 27, 75, 0.35)";
-const PALETTE = ["#ff9f1c", "#ffd60a", "#2ec4b6", "#3a86ff", "#9b5de5", "#ff4fa0"];
 
 // x, y: 화면 비율(0~1) / size: 짧은 변 대비 비율 / rotate: 도(deg)
 type Placement = { x: number; y: number; size: number; rotate: number };
@@ -25,10 +29,10 @@ const FRAME_STICKERS: (Placement & { src: string })[] = [
 ];
 
 const PILLS: (Placement & { text: string; fill: string; color: string })[] = [
-  { text: "YEAH!", x: 0.125, y: 0.3, size: 0.045, rotate: -10, fill: "#3a86ff", color: "#fff" },
-  { text: "nice", x: 0.885, y: 0.29, size: 0.045, rotate: 9, fill: "#9b5de5", color: "#fff" },
-  { text: "축하해!", x: 0.13, y: 0.8, size: 0.045, rotate: 8, fill: "#2ec4b6", color: "#fff" },
-  { text: "CHEESE!", x: 0.865, y: 0.76, size: 0.045, rotate: -8, fill: "#ffd60a", color: NAVY },
+  { text: "YEAH!", x: 0.125, y: 0.3, size: 0.055, rotate: -10, fill: "#3a86ff", color: "#fff" },
+  { text: "nice", x: 0.885, y: 0.29, size: 0.055, rotate: 9, fill: "#9b5de5", color: "#fff" },
+  { text: "축하해!", x: 0.13, y: 0.8, size: 0.055, rotate: 8, fill: "#2ec4b6", color: "#fff" },
+  { text: "CHEESE!", x: 0.865, y: 0.76, size: 0.055, rotate: -8, fill: "#ffd60a", color: NAVY },
 ];
 
 const SQUIGGLES: (Placement & { color: string })[] = [
@@ -71,77 +75,18 @@ export function loadStickerImage(src: string) {
 }
 
 let frameImages: (HTMLImageElement | null)[] = [];
+let titleImage: HTMLImageElement | null = null;
 
-// drawFrame 전에 한 번 호출: 폰트와 스티커 이미지를 미리 불러온다.
+// drawFrame 전에 한 번 호출: 폰트와 이미지를 미리 불러온다.
 export async function prepareFrame() {
-  const text = TITLE + SUBTITLE + PILLS.map((pill) => pill.text).join("");
-
-  const [images] = await Promise.all([
+  const [images, title] = await Promise.all([
     Promise.all(FRAME_STICKERS.map((sticker) => loadStickerImage(sticker.src).catch(() => null))),
-    document.fonts.load(`40px ${displayFont.style.fontFamily}`, text).catch(() => null),
+    loadStickerImage(TITLE_IMAGE).catch(() => null),
+    document.fonts.load(canvasFont(40), PILLS.map((pill) => pill.text).join("")).catch(() => null),
   ]);
 
   frameImages = images;
-}
-
-function drawLettering(
-  context: CanvasRenderingContext2D,
-  text: string,
-  centerX: number,
-  centerY: number,
-  size: number,
-  colors: string[],
-  maxWidth: number,
-) {
-  const chars = [...text];
-  const measure = (fontSize: number) => {
-    context.font = `${fontSize}px ${displayFont.style.fontFamily}`;
-    return chars.map((char) => context.measureText(char).width);
-  };
-
-  let widths = measure(size);
-  let total = widths.reduce((sum, width) => sum + width, 0);
-
-  if (total > maxWidth) {
-    size *= maxWidth / total;
-    widths = measure(size);
-    total = widths.reduce((sum, width) => sum + width, 0);
-  }
-
-  context.save();
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.lineJoin = "round";
-
-  // 흰 테두리를 먼저 전부 그린 뒤 글자를 채워야 옆 글자를 덮지 않는다.
-  ["stroke", "fill"].forEach((pass) => {
-    let x = centerX - total / 2;
-
-    chars.forEach((char, index) => {
-      const direction = index % 2 === 0 ? -1 : 1;
-
-      context.save();
-      context.translate(x + widths[index] / 2, centerY + direction * size * 0.04);
-      context.rotate(direction * 0.06);
-
-      if (pass === "stroke") {
-        context.shadowColor = SHADOW;
-        context.shadowBlur = size * 0.06;
-        context.shadowOffsetY = size * 0.07;
-        context.strokeStyle = "#fff";
-        context.lineWidth = size * 0.3;
-        context.strokeText(char, 0, 0);
-      } else {
-        context.fillStyle = colors[index % colors.length];
-        context.fillText(char, 0, 0);
-      }
-
-      context.restore();
-      x += widths[index];
-    });
-  });
-
-  context.restore();
+  titleImage = title;
 }
 
 export function drawFrame(context: CanvasRenderingContext2D, width: number, height: number) {
@@ -202,7 +147,7 @@ export function drawFrame(context: CanvasRenderingContext2D, width: number, heig
     context.save();
     context.translate(pill.x * width, pill.y * height);
     context.rotate((pill.rotate * Math.PI) / 180);
-    context.font = `${fontSize}px ${displayFont.style.fontFamily}`;
+    context.font = canvasFont(fontSize);
     context.textAlign = "center";
     context.textBaseline = "middle";
 
@@ -225,8 +170,17 @@ export function drawFrame(context: CanvasRenderingContext2D, width: number, heig
     context.restore();
   });
 
-  drawLettering(context, TITLE, width / 2, unit * 0.115, unit * 0.14, ["#ff4fa0"], width * 0.56);
-  drawLettering(context, SUBTITLE, width / 2, unit * 0.25, unit * 0.078, PALETTE, width * 0.56);
+  if (titleImage) {
+    const titleWidth = Math.min(unit * 1.16, width * 0.95);
+
+    context.drawImage(
+      titleImage,
+      (width - titleWidth) / 2,
+      0,
+      titleWidth,
+      (titleWidth * titleImage.height) / titleImage.width,
+    );
+  }
 
   context.restore();
 }

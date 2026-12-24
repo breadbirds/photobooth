@@ -27,7 +27,7 @@ body {
 
 /* 카메라 영역 위에 떠 있는 하단 UI 바 */
 @utility dock {
-  @apply pointer-events-auto flex max-w-[94vw] flex-wrap items-center justify-center gap-[0.8vmin] rounded-[4vmin] border-[3px] border-[#1d1b4b] bg-[#f0f0f0] px-[2vmin] py-[1.2vmin] shadow-[0_6px_0_#1d1b4b];
+  @apply pointer-events-auto flex max-w-[94vw] flex-wrap items-center justify-center gap-[0.8vmin] rounded-[4vmin] border-[3px] border-[#1d1b4b] bg-[#f0f0f0] px-[1.6vmin] py-[0.8vmin] shadow-[0_6px_0_#1d1b4b];
 }
 
 @utility dock-chip {

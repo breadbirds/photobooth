@@ -106,7 +106,7 @@ export default function PhotoSaver({ id }: PhotoSaverProps) {
   };
 
   return (
-    <main className={`${displayFont.className} flex min-h-dvh flex-col items-center justify-center gap-6 bg-black p-5 text-center text-white`}>
+    <main className={`${displayFont.className} flex min-h-dvh flex-col items-center justify-center gap-7 bg-black px-9 py-10 text-center text-white`}>
       <h1 className="text-3xl">수료를 축하합니다!</h1>
       {photo ? (
         <>
@@ -118,6 +118,22 @@ export default function PhotoSaver({ id }: PhotoSaverProps) {
             unoptimized
             className="h-auto max-h-[60dvh] w-auto max-w-full rounded-2xl border-[6px] border-white shadow-[0_6px_0_#1d1b4b]"
           />
+          {video ? (
+            <video
+              src={video.url}
+              aria-label="타임랩스"
+              autoPlay
+              loop
+              muted
+              playsInline
+              className="h-auto max-h-[60dvh] w-auto max-w-full rounded-2xl border-[6px] border-white shadow-[0_6px_0_#1d1b4b]"
+            />
+          ) : videoMissing ? null : (
+            // 영상이 늦게 나타나도 저장 버튼이 밀리지 않게 자리를 잡아 둔다.
+            <div className="flex aspect-video max-h-[60dvh] w-full max-w-[854px] items-center justify-center rounded-2xl border-[6px] border-dashed border-white/40 text-xl">
+              타임랩스 만드는 중…
+            </div>
+          )}
           <div className="flex w-full max-w-sm gap-3">
             <button type="button" onClick={() => save(photo)} className="dock-button flex-1 whitespace-nowrap bg-[#ffd60a] py-3 text-xl">
               사진 저장

@@ -29,13 +29,8 @@ const MEDIAPIPE_TASKS_VERSION = "0.10.35";
 const GESTURE_RECOGNIZER_MODEL =
   "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task";
 const MEDIAPIPE_WASM_PATH = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_TASKS_VERSION}/wasm`;
-const HEART_PARTICLES = [
-  { x: -96, y: -80, size: 30, delay: 0 },
-  { x: -48, y: -120, size: 24, delay: 350 },
-  { x: 0, y: -96, size: 29, delay: 150 },
-  { x: 54, y: -128, size: 27, delay: 550 },
-  { x: 98, y: -70, size: 23, delay: 750 },
-] as const;
+const HEARTS_PER_BURST = 6;
+const HEART_SPREAD = 400; // 하트가 퍼지는 가로 폭 (카메라 영상 1280 기준)
 
 type Sticker = {
   id: string;
@@ -101,7 +96,7 @@ type HeartBurst = {
   x: number;
   y: number;
   startedAt: number;
-  kinds: number[]; // 하트마다 랜덤으로 고른 HEART_IMAGES 번호
+  hearts: { kind: number; x: number; y: number; rise: number; size: number; delay: number }[]; // kind: HEART_IMAGES 번호
 };
 
 // px-*.svg 는 scripts/stickers.mjs 로 만든다. cute-*.png 는 AI로 생성한 그림을 오려 내고 노트북만 갤럭시북으로 고친 것이다.
@@ -197,25 +192,62 @@ function drawHeartBursts(
   mirrorX = false,
 ) {
   heartBursts.forEach((burst) => {
-    HEART_PARTICLES.forEach((particle, index) => {
-      const elapsed = now - burst.startedAt - particle.delay;
-      const image = heartImages[burst.kinds[index]];
+    burst.hearts.forEach((heart) => {
+      const elapsed = now - burst.startedAt - heart.delay;
+      const image = heartImages[heart.kind];
 
       if (elapsed < 0 || !image) {
         return;
       }
 
-      const progress = Math.min(elapsed / (HEART_BURST_DURATION_MS - particle.delay), 1);
+      const progress = Math.min(elapsed / (HEART_BURST_DURATION_MS - heart.delay), 1);
       const easeOut = 1 - Math.pow(1 - progress, 2);
       const alpha = progress < 0.18 ? progress / 0.18 : 1 - Math.max(progress - 0.72, 0) / 0.28;
       const burstX = mirrorX ? 1 - burst.x : burst.x;
-      const x = burstX * canvasWidth + particle.x * easeOut;
-      const y = burst.y * canvasHeight + particle.y * easeOut;
-      const size = particle.size * (0.45 + easeOut * 0.75);
+      const x = burstX * canvasWidth + heart.x * (0.55 + easeOut * 0.45);
+      const y = burst.y * canvasHeight + heart.y - heart.rise * easeOut;
+      const size = heart.size * (0.45 + easeOut * 0.75);
 
       drawHeart(context, image, x, y, size, Math.max(alpha, 0));
     });
   });
+}
+
+const CONFETTI_COLORS = ["#7fcdf7", "#ff8cc6", "#ffd60a", "#ffffff"];
+const CONFETTI = Array.from({ length: 14 }, (_, index) => ({
+  color: CONFETTI_COLORS[index % CONFETTI_COLORS.length],
+  x: (index % 2) * 0.82 + Math.random() * 0.18, // 얼굴을 가리지 않게 양옆에서만 내려온다
+  start: Math.random(),
+  fallMs: 14000 + Math.random() * 10000, // 위에서 아래까지 내려오는 시간
+  size: 0.014 + Math.random() * 0.01, // 짧은 변 대비 크기
+  phase: Math.random() * Math.PI * 2,
+}));
+
+// 찍고 돌아와도 고른 대로 유지되도록 컴포넌트 밖에 둔다.
+let confettiOn = true;
+
+// 시각만으로 위치가 정해져서 화면, 사진, 타임랩스에 똑같이 그려진다.
+function drawConfetti(context: CanvasRenderingContext2D, width: number, height: number) {
+  if (!confettiOn) {
+    return;
+  }
+
+  const now = Date.now();
+  const unit = Math.min(width, height);
+
+  for (const piece of CONFETTI) {
+    const size = unit * piece.size;
+    const sway = now / 1100 + piece.phase;
+    const y = ((piece.start + now / piece.fallMs) % 1) * 1.1 - 0.05;
+
+    context.save();
+    context.translate(piece.x * width + Math.sin(sway) * unit * 0.03, y * height);
+    context.rotate(Math.sin(sway * 0.8) * 0.7);
+    context.scale(1, 0.3 + 0.7 * Math.abs(Math.cos(sway * 1.3))); // 팔랑거리며 뒤집히는 모습
+    context.fillStyle = piece.color;
+    context.fillRect(-size / 2, -size * 0.7, size, size * 1.4);
+    context.restore();
+  }
 }
 
 function drawStickers(context: CanvasRenderingContext2D, motions: Iterable<Motion>, width: number, height: number) {
@@ -244,6 +276,7 @@ export default function Camera({ onCapture }: CameraProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement>(null);
   const frameCanvasRef = useRef<HTMLCanvasElement>(null);
+  const confettiCanvasRef = useRef<HTMLCanvasElement>(null);
   const timelapseFramesRef = useRef<Blob[]>([]);
   const stickerListRef = useRef<HTMLDivElement>(null);
   const hasCapturedRef = useRef(false);
@@ -268,6 +301,7 @@ export default function Camera({ onCapture }: CameraProps) {
   const [countdown, setCountdown] = useState(COUNTDOWN_START);
   const [message, setMessage] = useState("카메라 준비 중…");
   const [error, setError] = useState("");
+  const [hasConfetti, setHasConfetti] = useState(confettiOn);
   const [stickers, setStickers] = useState<StickerInstance[]>([]);
   const [activeStickerId, setActiveStickerId] = useState<string | null>(null);
 
@@ -326,6 +360,11 @@ export default function Camera({ onCapture }: CameraProps) {
     setStickers((current) => current.filter((sticker) => sticker.id !== id));
     selectSticker(null);
   }, [selectSticker]);
+
+  const toggleConfetti = () => {
+    confettiOn = !confettiOn;
+    setHasConfetti(confettiOn);
+  };
 
   const clearStickers = useCallback(() => {
     motionsRef.current.clear();
@@ -434,9 +473,17 @@ export default function Camera({ onCapture }: CameraProps) {
     const x = (thumbTip.x + indexTip.x) / 2;
     const y = Math.min((thumbTip.y + indexTip.y) / 2 + 0.08, 0.82);
 
-    const kinds = HEART_PARTICLES.map(() => Math.floor(Math.random() * HEART_IMAGES.length));
+    // 가로로 고르게 나눈 자리마다 하나씩, 높이와 시간은 제각각으로 흩어 놓는다.
+    const hearts = Array.from({ length: HEARTS_PER_BURST }, (_, index) => ({
+      kind: Math.floor(Math.random() * HEART_IMAGES.length),
+      x: ((index + Math.random()) / HEARTS_PER_BURST - 0.5) * HEART_SPREAD,
+      y: (Math.random() - 0.5) * 100,
+      rise: 110 + Math.random() * 130,
+      size: 22 + Math.random() * 9,
+      delay: Math.random() * 900,
+    }));
 
-    heartBurstsRef.current = [...heartBurstsRef.current, { id, x, y, startedAt, kinds }];
+    heartBurstsRef.current = [...heartBurstsRef.current, { id, x, y, startedAt, hearts }];
     lastHeartBurstAtRef.current = startedAt;
   }, []);
 
@@ -550,6 +597,7 @@ export default function Camera({ onCapture }: CameraProps) {
     context.restore();
     drawHeartBursts(context, heartBurstsRef.current, videoWidth, videoHeight, Date.now(), true);
     context.restore();
+    drawConfetti(context, width, height);
     drawFrame(context, width, height);
     drawStickers(context, motionsRef.current.values(), width, height);
   }, []);
@@ -658,7 +706,7 @@ export default function Camera({ onCapture }: CameraProps) {
     }
   }, [drawScene]);
 
-  // 스티커를 둥둥 떠다니게 한다. 벽에 닿으면 살살 튕기고, 던진 속도는 서서히 기본 속도로 줄어든다.
+  // 스티커와 색종이를 둥둥 떠다니게 한다. 벽에 닿으면 살살 튕기고, 던진 속도는 서서히 기본 속도로 줄어든다.
   useEffect(() => {
     let animationFrameId = 0;
     let last = performance.now();
@@ -706,6 +754,19 @@ export default function Camera({ onCapture }: CameraProps) {
 
           placeSticker(stickerElementsRef.current.get(id), motion);
         });
+
+        const canvas = confettiCanvasRef.current;
+        const context = canvas?.getContext("2d");
+
+        if (canvas && context) {
+          if (canvas.width !== width || canvas.height !== height) {
+            canvas.width = width;
+            canvas.height = height;
+          }
+
+          context.clearRect(0, 0, width, height);
+          drawConfetti(context, width, height);
+        }
       }
 
       animationFrameId = window.requestAnimationFrame(tick);
@@ -857,7 +918,7 @@ export default function Camera({ onCapture }: CameraProps) {
 
       if (!hasVictory) {
         if (!vTriggerPendingRef.current) {
-          setMessage("손모양을 인식해요!");
+          setMessage("");
         }
         return;
       }
@@ -966,6 +1027,7 @@ export default function Camera({ onCapture }: CameraProps) {
         muted
       />
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full scale-x-[-1] object-cover" />
+      <canvas ref={confettiCanvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
       <canvas ref={frameCanvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
       {stickers.map((sticker) => {
         const stickerAsset = STICKERS.find((item) => item.id === sticker.stickerId);
@@ -1040,67 +1102,81 @@ export default function Camera({ onCapture }: CameraProps) {
       })}
       {screenState === "countdown" ? <Countdown value={countdown} /> : null}
       <canvas ref={captureCanvasRef} className="hidden" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-[3vmin] z-40 flex flex-col items-center gap-[1.5vmin]">
+      <div className="pointer-events-none absolute inset-x-0 bottom-[2vmin] z-40 flex flex-col items-center gap-[1vmin]">
         {/* 테두리와 그림자는 누를 수 있는 것에만 쓴다. 안내 문구와 손 모양 안내에는 넣지 않는다. */}
-        <p className={`${displayFont.className} kitsch-text text-[max(1.5rem,4.2vmin)] leading-none ${error ? "text-[#ff3b5c]" : "text-[#ff4fa0]"}`}>
-          {error || message}
-        </p>
-        <ul className={`${displayFont.className} flex max-w-[96vw] flex-wrap items-center justify-center gap-x-[2.2vmin] rounded-full bg-[#f0f0f0] px-[3vmin] py-[0.8vmin] text-[max(1.125rem,2.8vmin)] text-[#1d1b4b]`}>
-          {GESTURE_GUIDE.map((gesture) => (
-            <li key={gesture.label} className="flex items-center gap-[0.3vmin]">
-              {/* 이모지 글꼴을 직접 지정해야 글자와 세로 중심이 맞는다. */}
-              <span className="w-[1.25em] text-center font-['Apple_Color_Emoji','Segoe_UI_Emoji','Noto_Color_Emoji'] text-[1.25em] leading-none">
-                {gesture.emoji}
-              </span>
-              {gesture.label}
-            </li>
-          ))}
-        </ul>
-        <div className="relative">
-          <div className="dock">
-            <button type="button" aria-label="이전 스티커" onClick={() => pageStickers(-1)} className="dock-button bg-[#7fcdf7]">
-              ◀
-            </button>
-            {/* 한 페이지에 11개(8.3vmin × 11). 손으로 밀어서 넘길 수도 있다. */}
-            <div
-              ref={stickerListRef}
-              className="flex w-[min(91.3vmin,60vw)] snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
-            >
-              {STICKERS.map((sticker) => (
-                <button
-                  key={sticker.id}
-                  type="button"
-                  aria-label={`${sticker.label} 스티커 붙이기`}
-                  onClick={() => addSticker(sticker.id)}
-                  className="h-[7.5vmin] w-[8.3vmin] shrink-0 snap-start px-[0.4vmin] transition active:scale-95"
-                >
-                  <Image
-                    src={sticker.src}
-                    alt={sticker.label}
-                    width={512}
-                    height={512}
-                    loading="eager"
-                    draggable={false}
-                    className="h-full w-full object-contain"
-                  />
-                </button>
+        {error || message ? (
+          <p className={`${displayFont.className} kitsch-text text-[max(1.25rem,3.4vmin)] leading-none ${error ? "text-[#ff3b5c]" : "text-[#ff4fa0]"}`}>
+            {error || message}
+          </p>
+        ) : null}
+        {/* 찍는 순간에는 화면을 비운다. */}
+        {screenState === "countdown" ? null : (
+          <>
+            <ul className={`${displayFont.className} flex max-w-[96vw] flex-wrap items-center justify-center gap-x-[1.8vmin] rounded-full bg-[#f0f0f0] px-[2.4vmin] py-[0.5vmin] text-[max(1rem,2.2vmin)] text-[#1d1b4b]`}>
+              {GESTURE_GUIDE.map((gesture) => (
+                <li key={gesture.label} className="flex items-center gap-[0.3vmin]">
+                  {/* 이모지 글꼴을 직접 지정해야 글자와 세로 중심이 맞는다. */}
+                  <span className="w-[1.25em] text-center font-['Apple_Color_Emoji','Segoe_UI_Emoji','Noto_Color_Emoji'] text-[1.25em] leading-none">
+                    {gesture.emoji}
+                  </span>
+                  {gesture.label}
+                </li>
               ))}
+            </ul>
+            <div className="relative">
+              <div className="pointer-events-auto absolute right-full top-1/2 mr-[1.5vmin] -translate-y-1/2">
+                <button type="button" onClick={toggleConfetti} className={`${displayFont.className} dock-button whitespace-nowrap bg-white leading-tight`}>
+                  컨페티
+                  <br />
+                  {hasConfetti ? "끄기" : "켜기"}
+                </button>
+              </div>
+              <div className="dock">
+                <button type="button" aria-label="이전 스티커" onClick={() => pageStickers(-1)} className="dock-button bg-[#7fcdf7]">
+                  ◀
+                </button>
+                {/* 한 페이지에 11개(6.8vmin × 11). 손으로 밀어서 넘길 수도 있다. */}
+                <div
+                  ref={stickerListRef}
+                  className="flex w-[min(74.8vmin,60vw)] snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
+                >
+                  {STICKERS.map((sticker) => (
+                    <button
+                      key={sticker.id}
+                      type="button"
+                      aria-label={`${sticker.label} 스티커 붙이기`}
+                      onClick={() => addSticker(sticker.id)}
+                      className="h-[6.2vmin] w-[6.8vmin] shrink-0 snap-start px-[0.4vmin] transition active:scale-95"
+                    >
+                      <Image
+                        src={sticker.src}
+                        alt={sticker.label}
+                        width={512}
+                        height={512}
+                        loading="eager"
+                        draggable={false}
+                        className="h-full w-full object-contain"
+                      />
+                    </button>
+                  ))}
+                </div>
+                <button type="button" aria-label="다음 스티커" onClick={() => pageStickers(1)} className="dock-button bg-[#7fcdf7]">
+                  ▶
+                </button>
+              </div>
+              {/* dock 밖에 띄워서, 나타나도 스티커 줄이 가운데에 그대로 있게 한다. */}
+              {stickers.length > 0 ? (
+                <div className="pointer-events-auto absolute left-full top-1/2 ml-[1.5vmin] -translate-y-1/2">
+                  <button type="button" onClick={clearStickers} className={`${displayFont.className} dock-button whitespace-nowrap bg-white leading-tight`}>
+                    스티커
+                    <br />
+                    모두 지우기
+                  </button>
+                </div>
+              ) : null}
             </div>
-            <button type="button" aria-label="다음 스티커" onClick={() => pageStickers(1)} className="dock-button bg-[#7fcdf7]">
-              ▶
-            </button>
-          </div>
-          {/* dock 밖에 띄워서, 나타나도 스티커 줄이 가운데에 그대로 있게 한다. */}
-          {stickers.length > 0 ? (
-            <div className="pointer-events-auto absolute left-full top-1/2 ml-[1.5vmin] -translate-y-1/2">
-              <button type="button" onClick={clearStickers} className={`${displayFont.className} dock-button whitespace-nowrap bg-white leading-tight`}>
-                스티커
-                <br />
-                모두 지우기
-              </button>
-            </div>
-          ) : null}
-        </div>
+          </>
+        )}
       </div>
     </div>
   );

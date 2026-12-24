@@ -57,7 +57,7 @@ export default function QRModal({ image, url, onClose }: QRModalProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1b4b]/70 p-[4vmin]">
       <div
-        className={`${displayFont.className} flex max-h-full flex-wrap items-center justify-center gap-[4vmin] rounded-[5vmin] border-[3px] border-[#1d1b4b] bg-[#f0f0f0] p-[4vmin] text-[#1d1b4b] shadow-[0_8px_0_#1d1b4b]`}
+        className={`${displayFont.className} flex max-h-full flex-wrap items-center justify-center gap-[5vmin] rounded-[5vmin] border-[3px] border-[#1d1b4b] bg-[#f0f0f0] p-[6vmin] text-[#1d1b4b] shadow-[0_8px_0_#1d1b4b]`}
       >
         <Image
           src={image}
@@ -65,7 +65,7 @@ export default function QRModal({ image, url, onClose }: QRModalProps) {
           width={640}
           height={360}
           unoptimized
-          className="max-h-[50vmin] w-auto max-w-[70vmin] -rotate-2 rounded-[2vmin] border-[1.2vmin] border-white object-contain shadow-[0_6px_0_#1d1b4b]"
+          className="mx-[0.9vmin] max-h-[54vmin] w-auto max-w-[min(94vmin,calc(100vw-65vmin))] -rotate-2 rounded-[2vmin] border-[1.2vmin] border-white object-contain shadow-[0_6px_0_#1d1b4b]"
         />
         <div className="flex flex-col items-center gap-[2vmin] text-center">
           <p className="text-[max(1.5rem,4.5vmin)] leading-tight text-[#ff4fa0]">QR 찍고 사진 받기!</p>

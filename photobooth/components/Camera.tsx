@@ -19,7 +19,7 @@ const VIDEO_WIDTH = 1280;
 const VIDEO_HEIGHT = 720;
 const V_TRIGGER_DELAY_MS = 300;
 const COUNTDOWN_START = 3;
-const STICKER_SCALE = 0.18; // 화면 짧은 변 대비 스티커 크기 (미리보기 = 사진)
+const STICKER_SCALE = 0.14; // 화면 짧은 변 대비 스티커 크기 (미리보기 = 사진)
 const HEART_BURST_DURATION_MS = 1000;
 const HEART_BURST_INTERVAL_MS = 450;
 const GESTURE_SCORE_THRESHOLD = 0.65;

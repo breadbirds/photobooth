@@ -35,5 +35,5 @@ export async function POST(request: Request) {
     }
 
     const origin = new URL(request.url).origin;
-    return NextResponse.json({ url: `${origin}/api/download/${photoId}` });
+    return NextResponse.json({ url: `${origin}/photo/${photoId}` });
 }

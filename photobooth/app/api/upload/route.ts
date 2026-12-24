@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requestPhotoStore } from '@/lib/photoStore';
+import { requestStore } from '@/lib/photoStore';
 
 const JPEG_PREFIX = 'data:image/jpeg;base64,';
 
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     const photoId = crypto.randomUUID();
 
     try {
-        const stored = await requestPhotoStore(photoId, { method: 'PUT', body: buffer });
+        const stored = await requestStore('photos', photoId, { method: 'PUT', body: buffer });
 
         if (!stored.ok) {
             throw new Error(`Photo store responded ${stored.status}`);

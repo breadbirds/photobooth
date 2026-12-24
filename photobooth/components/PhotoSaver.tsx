@@ -8,10 +8,13 @@ type PhotoSaverProps = {
   id: string;
 };
 
-type Photo = {
+type SavedFile = {
   file: File;
   url: string;
 };
+
+const VIDEO_POLL_MS = 2000;
+const VIDEO_WAIT_MS = 40000;
 
 // iPad는 자신을 Mac이라고 알려서 터치 여부로 구분한다.
 function isIOS() {
@@ -19,7 +22,9 @@ function isIOS() {
 }
 
 export default function PhotoSaver({ id }: PhotoSaverProps) {
-  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [photo, setPhoto] = useState<SavedFile | null>(null);
+  const [video, setVideo] = useState<SavedFile | null>(null);
+  const [videoMissing, setVideoMissing] = useState(false);
   const [error, setError] = useState("");
 
   // 서버에서 곧 지워지므로 열자마자 받아 둔다. 그 뒤에는 사라져도 저장할 수 있다.
@@ -52,8 +57,42 @@ export default function PhotoSaver({ id }: PhotoSaverProps) {
     };
   }, [id]);
 
-  const savePhoto = ({ file, url }: Photo) => {
-    // 아이폰은 다운로드하면 파일 앱에 들어가서, 공유 창의 "이미지 저장"으로 앨범에 넣는다.
+  // 영상은 사진보다 몇 초 늦게 올라오므로 나타날 때까지 확인한다.
+  useEffect(() => {
+    const startedAt = Date.now();
+    let active = true;
+    let timer = 0;
+    let url = "";
+
+    const check = async () => {
+      const response = await fetch(`/api/video/${encodeURIComponent(id)}`).catch(() => null);
+      const blob = response?.ok ? await response.blob().catch(() => null) : null;
+
+      if (!active) {
+        return;
+      }
+
+      if (blob) {
+        url = URL.createObjectURL(blob);
+        setVideo({ file: new File([blob], "ssafy-photobooth.mp4", { type: "video/mp4" }), url });
+      } else if (Date.now() - startedAt > VIDEO_WAIT_MS) {
+        setVideoMissing(true);
+      } else {
+        timer = window.setTimeout(check, VIDEO_POLL_MS);
+      }
+    };
+
+    void check();
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      URL.revokeObjectURL(url);
+    };
+  }, [id]);
+
+  const save = ({ file, url }: SavedFile) => {
+    // 아이폰은 다운로드하면 파일 앱에 들어가서, 공유 창의 "이미지 저장", "비디오 저장"으로 앨범에 넣는다.
     if (isIOS() && navigator.canShare?.({ files: [file] })) {
       navigator.share({ files: [file] }).catch(() => undefined);
       return;
@@ -67,7 +106,7 @@ export default function PhotoSaver({ id }: PhotoSaverProps) {
   };
 
   return (
-    <main className={`${displayFont.className} flex min-h-dvh flex-col items-center justify-center gap-6 bg-[#7fcdf7] p-5 text-center text-[#1d1b4b]`}>
+    <main className={`${displayFont.className} flex min-h-dvh flex-col items-center justify-center gap-6 bg-black p-5 text-center text-white`}>
       <h1 className="text-3xl">수료를 축하합니다!</h1>
       {photo ? (
         <>
@@ -79,11 +118,18 @@ export default function PhotoSaver({ id }: PhotoSaverProps) {
             unoptimized
             className="h-auto max-h-[60dvh] w-auto max-w-full rounded-2xl border-[6px] border-white shadow-[0_6px_0_#1d1b4b]"
           />
-          <button type="button" onClick={() => savePhoto(photo)} className="dock-button bg-[#ffd60a] px-8 py-3 text-xl">
-            사진 저장하기
-          </button>
-          <p className="text-base leading-relaxed">
-            아이폰은 버튼을 누르고 &ldquo;이미지 저장&rdquo;을 골라 주세요.
+          <div className="flex w-full max-w-sm gap-3">
+            <button type="button" onClick={() => save(photo)} className="dock-button flex-1 whitespace-nowrap bg-[#ffd60a] py-3 text-xl">
+              사진 저장
+            </button>
+            {videoMissing ? null : (
+              <button type="button" disabled={!video} onClick={() => video && save(video)} className="dock-button flex-1 whitespace-nowrap bg-white py-3 text-xl">
+                {video ? "영상 저장" : "영상 준비 중…"}
+              </button>
+            )}
+          </div>
+          <p className="break-keep text-base leading-relaxed">
+            아이폰은 &ldquo;이미지/비디오 저장&rdquo;을 골라 주세요.
             <br />
             안 되면 사진을 길게 눌러 저장해 주세요.
           </p>

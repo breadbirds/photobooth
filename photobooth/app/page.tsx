@@ -3,20 +3,24 @@
 import { useEffect, useState } from "react";
 import Camera from "@/components/Camera";
 import PhotoResult from "@/components/PhotoResult";
+import { encodeTimelapse } from "@/components/timelapse";
 
 type ViewState = "camera" | "preview";
 
 export default function Home() {
   const [viewState, setViewState] = useState<ViewState>("camera");
   const [photo, setPhoto] = useState("");
+  const [timelapse, setTimelapse] = useState<Promise<Blob | null> | null>(null);
 
-  const handleCapture = (image: string) => {
+  const handleCapture = (image: string, frames: Blob[]) => {
     setPhoto(image);
+    setTimelapse(encodeTimelapse(frames));
     setViewState("preview");
   };
 
   const handleRetake = () => {
     setPhoto("");
+    setTimelapse(null);
     setViewState("camera");
   };
 
@@ -45,8 +49,8 @@ export default function Home() {
 
   return (
     <main onPointerDown={enterFullscreen} className="h-dvh w-screen overflow-hidden bg-zinc-950">
-      {viewState === "preview" && photo ? (
-        <PhotoResult image={photo} onRetake={handleRetake} />
+      {viewState === "preview" && photo && timelapse ? (
+        <PhotoResult image={photo} timelapse={timelapse} onRetake={handleRetake} />
       ) : (
         <Camera onCapture={handleCapture} />
       )}

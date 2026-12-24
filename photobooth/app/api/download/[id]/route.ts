@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requestPhotoStore } from '@/lib/photoStore';
+import { requestStore } from '@/lib/photoStore';
 
 type RouteContext = {
     params: Promise<{
@@ -11,7 +11,7 @@ export async function GET(_request: Request, context: RouteContext) {
     const { id } = await context.params;
 
     try {
-        const photo = await requestPhotoStore(id);
+        const photo = await requestStore('photos', id);
 
         if (photo.status === 404) {
             return new NextResponse(null, { status: 404 });

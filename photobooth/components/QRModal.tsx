@@ -57,7 +57,7 @@ export default function QRModal({ image, url, onClose }: QRModalProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1b4b]/70 p-[4vmin]">
       <div
-        className={`${displayFont.className} flex max-h-full flex-wrap items-center justify-center gap-[4vmin] rounded-[5vmin] border-[3px] border-[#1d1b4b] bg-[#fff8ee] p-[4vmin] text-[#1d1b4b] shadow-[0_8px_0_#1d1b4b]`}
+        className={`${displayFont.className} flex max-h-full flex-wrap items-center justify-center gap-[4vmin] rounded-[5vmin] border-[3px] border-[#1d1b4b] bg-[#f0f0f0] p-[4vmin] text-[#1d1b4b] shadow-[0_8px_0_#1d1b4b]`}
       >
         <Image
           src={image}
@@ -86,7 +86,7 @@ export default function QRModal({ image, url, onClose }: QRModalProps) {
           <p className="text-[max(1rem,2.6vmin)]">{secondsLeft}초 뒤 사진이 사라져요</p>
           {error ? <p className="text-[max(1rem,2.4vmin)] text-[#ff3b5c]">{error}</p> : null}
           <button type="button" onClick={onClose} className="dock-button bg-[#ffd60a]">
-            다 받았어요 · 새로 찍기
+            닫기
           </button>
         </div>
       </div>

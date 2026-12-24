@@ -6,9 +6,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Countdown from "./Countdown";
 import { displayFont, drawFrame, loadStickerImage, prepareFrame } from "./frame";
 import { playShutterSound } from "./shutterSound";
+import { recordFrames } from "./timelapse";
 
 type CameraProps = {
-  onCapture: (image: string) => void;
+  onCapture: (image: string, frames: Blob[]) => void;
 };
 
 type ScreenState = "camera" | "countdown";
@@ -222,6 +223,7 @@ export default function Camera({ onCapture }: CameraProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement>(null);
   const frameCanvasRef = useRef<HTMLCanvasElement>(null);
+  const timelapseFramesRef = useRef<Blob[]>([]);
   const stickerListRef = useRef<HTMLDivElement>(null);
   const hasCapturedRef = useRef(false);
   const captureTriggeredRef = useRef(false);
@@ -553,7 +555,7 @@ export default function Camera({ onCapture }: CameraProps) {
       }
 
       hasCapturedRef.current = true;
-      onCapture(canvas.toDataURL("image/jpeg", 0.85));
+      onCapture(canvas.toDataURL("image/jpeg", 0.85), [...timelapseFramesRef.current]);
     };
 
     void composeStickers();
@@ -619,6 +621,12 @@ export default function Camera({ onCapture }: CameraProps) {
     stateRef.current = "camera";
     capture();
   }, [capture, countdown, screenState]);
+
+  useEffect(() => {
+    if (videoRef.current && previewRef.current) {
+      return recordFrames(videoRef.current, previewRef.current, timelapseFramesRef.current);
+    }
+  }, []);
 
   // 스티커를 둥둥 떠다니게 한다. 벽에 닿으면 튕기고, 던진 속도는 서서히 기본 속도로 줄어든다.
   useEffect(() => {

@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import { displayFont } from "./frame";
 import QRModal from "./QRModal";
+import { uploadTimelapse } from "./timelapse";
 
 type PhotoResultProps = {
   image: string;
+  timelapse: Promise<Blob | null>;
   onRetake: () => void;
 };
 
@@ -40,7 +42,7 @@ async function uploadPhoto(image: string) {
   return data.url;
 }
 
-export default function PhotoResult({ image, onRetake }: PhotoResultProps) {
+export default function PhotoResult({ image, timelapse, onRetake }: PhotoResultProps) {
   const [blobUrl, setBlobUrl] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
@@ -77,6 +79,7 @@ export default function PhotoResult({ image, onRetake }: PhotoResultProps) {
       .then((url) => {
         if (active) {
           setBlobUrl(url);
+          void uploadTimelapse(url, timelapse);
         }
       })
       .catch(() => {
@@ -89,7 +92,7 @@ export default function PhotoResult({ image, onRetake }: PhotoResultProps) {
     return () => {
       active = false;
     };
-  }, [attempt, image]);
+  }, [attempt, image, timelapse]);
 
   const retryUpload = () => {
     setError("");

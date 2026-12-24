@@ -28,4 +28,6 @@ services:
     volumes:
       - ./password:/run/secrets/password:ro
       - ./token:/run/secrets/token:ro
+    tmpfs:
+      - /tmp # 영상을 디스크에 남기지 않는다.
     logging: *logging

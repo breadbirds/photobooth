@@ -38,7 +38,6 @@ type Sticker = {
   id: string;
   label: string;
   src: string;
-  pack: "pixel" | "cute";
   scale?: number; // 기본 크기 대비 배율
 };
 
@@ -71,8 +70,8 @@ const GESTURE_GUIDE = [
   { emoji: "✌️", label: "찰칵" },
   { emoji: "✊", label: "촬영 취소" },
   { emoji: "👍", label: "스티커 꺼내기" },
-  { emoji: "🤟", label: "하트" },
   { emoji: "🖐️", label: "스티커 밀기" },
+  { emoji: "🤟", label: "하트" },
 ];
 
 function placeSticker(element: HTMLElement | undefined, motion: Motion) {
@@ -99,24 +98,29 @@ type HeartBurst = {
   startedAt: number;
 };
 
-// 픽셀 컴퓨터 스타일. px-*.svg 는 scripts/stickers.mjs 로 만든다.
+// px-*.svg 는 scripts/stickers.mjs 로 만든다. cute-*.png 는 AI로 생성한 그림을 오려 내고 노트북만 갤럭시북으로 고친 것이다.
 const STICKERS: Sticker[] = [
-  { id: "black-cat", label: "검정 고양이", pack: "pixel", src: "/stickers/px-cat.svg" },
-  { id: "clover", label: "네잎클로버", pack: "pixel", src: "/stickers/px-clover.svg" },
-  { id: "heart-pink", label: "분홍 하트", pack: "pixel", src: "/stickers/px-heart-pink.svg" },
-  { id: "heart-sky", label: "하늘 하트", pack: "pixel", src: "/stickers/px-heart-sky.svg" },
-  { id: "bubble", label: "축하해 말풍선", pack: "pixel", src: "/stickers/px-bubble.svg", scale: 1.5 },
-  { id: "404", label: "404", pack: "pixel", src: "/stickers/px-404.svg", scale: 1.2 },
-  { id: "200", label: "200", pack: "pixel", src: "/stickers/px-200.svg", scale: 1.2 },
-  { id: "computer", label: "컴퓨터", pack: "pixel", src: "/stickers/px-computer.svg" },
-  { id: "cursor", label: "마우스 커서", pack: "pixel", src: "/stickers/px-cursor.svg" },
-  { id: "hourglass", label: "모래시계", pack: "pixel", src: "/stickers/px-hourglass.svg" },
-  { id: "claude", label: "클로드", pack: "pixel", src: "/stickers/px-claude.svg", scale: 0.8 },
-  { id: "gpt", label: "지피티", pack: "pixel", src: "/stickers/px-gpt.svg", scale: 0.8 },
-  // 크레용 손그림 캐릭터. cute-*.png 는 AI로 생성한 그림을 오려 내고 노트북만 갤럭시북으로 고친 것이다.
-  { id: "chick", label: "학사모 병아리", pack: "cute", src: "/stickers/cute-chick-galaxybook.png" },
-  { id: "cat", label: "코딩하는 고양이", pack: "cute", src: "/stickers/cute-cat-galaxybook.png" },
-  { id: "bear", label: "꽃다발 곰", pack: "cute", src: "/stickers/cute-bear.png" },
+  { id: "chick", label: "학사모 병아리", src: "/stickers/cute-chick-galaxybook.png" },
+  { id: "cat", label: "코딩하는 고양이", src: "/stickers/cute-cat-galaxybook.png" },
+  { id: "bear", label: "꽃다발 곰", src: "/stickers/cute-bear.png" },
+  { id: "black-cat", label: "검정 고양이", src: "/stickers/px-cat.svg" },
+  { id: "penguin", label: "리눅스 펭귄", src: "/stickers/px-penguin.svg" },
+  { id: "dino", label: "크롬 공룡", src: "/stickers/px-dino.svg" },
+  { id: "android", label: "안드로이드", src: "/stickers/px-android.svg" },
+  { id: "ssafy", label: "싸피 로고", src: "/stickers/ssafy.png", scale: 1.6 },
+  { id: "grad-cap", label: "졸업모", src: "/stickers/px-grad-cap.svg", scale: 1.2 },
+  { id: "clover", label: "네잎클로버", src: "/stickers/px-clover.svg" },
+  { id: "heart-pink", label: "분홍 하트", src: "/stickers/px-heart-pink.svg" },
+  { id: "heart-sky", label: "하늘 하트", src: "/stickers/px-heart-sky.svg" },
+  { id: "bubble", label: "축하해 말풍선", src: "/stickers/px-bubble.svg", scale: 1.5 },
+  { id: "404", label: "404", src: "/stickers/px-404.svg", scale: 1.2 },
+  { id: "200", label: "200", src: "/stickers/px-200.svg", scale: 1.2 },
+  { id: "computer", label: "컴퓨터", src: "/stickers/px-computer.svg" },
+  { id: "cursor", label: "마우스 커서", src: "/stickers/px-cursor.svg" },
+  { id: "hourglass", label: "모래시계", src: "/stickers/px-hourglass.svg" },
+  { id: "claude", label: "클로드", src: "/stickers/px-claude.svg", scale: 0.8 },
+  { id: "gpt", label: "지피티", src: "/stickers/px-gpt.svg", scale: 0.8 },
+  { id: "github", label: "깃허브", src: "/stickers/px-github.svg", scale: 0.8 },
 ];
 
 function hasGesture(results: GestureRecognizerResult, gestureName: string) {
@@ -217,6 +221,7 @@ export default function Camera({ onCapture }: CameraProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement>(null);
   const frameCanvasRef = useRef<HTMLCanvasElement>(null);
+  const stickerListRef = useRef<HTMLDivElement>(null);
   const hasCapturedRef = useRef(false);
   const captureTriggeredRef = useRef(false);
   const vTriggerPendingRef = useRef(false);
@@ -241,7 +246,6 @@ export default function Camera({ onCapture }: CameraProps) {
   const [error, setError] = useState("");
   const [stickers, setStickers] = useState<StickerInstance[]>([]);
   const [activeStickerId, setActiveStickerId] = useState<string | null>(null);
-  const [pack, setPack] = useState<Sticker["pack"]>("cute");
 
   const activeSticker = activeStickerId
     ? stickers.find((sticker) => sticker.id === activeStickerId) ?? null
@@ -355,6 +359,21 @@ export default function Camera({ onCapture }: CameraProps) {
       addSticker(STICKERS[Math.floor(Math.random() * STICKERS.length)].id, thumbTip);
     }
   }, [addSticker]);
+
+  // dock 스티커를 한 페이지씩 넘긴다. 끝에서 더 넘기면 반대쪽 끝으로 돌아간다.
+  const pageStickers = (direction: 1 | -1) => {
+    const list = stickerListRef.current;
+
+    if (!list) {
+      return;
+    }
+
+    const end = list.scrollWidth - list.clientWidth;
+    const atEdge = direction === 1 ? list.scrollLeft >= end - 2 : list.scrollLeft <= 2;
+    const left = atEdge ? (direction === 1 ? 0 : end) : list.scrollLeft + direction * list.clientWidth;
+
+    list.scrollTo({ left, behavior: "smooth" });
+  };
 
   const showHeartBurst = useCallback((hand: Landmark[]) => {
     const thumbTip = hand[4];
@@ -787,7 +806,7 @@ export default function Camera({ onCapture }: CameraProps) {
 
       if (!hasVictory) {
         if (!vTriggerPendingRef.current) {
-          setMessage("브이 하면 찰칵!");
+          setMessage("손모양을 인식해요!");
         }
         return;
       }
@@ -971,51 +990,64 @@ export default function Camera({ onCapture }: CameraProps) {
       {screenState === "countdown" ? <Countdown value={countdown} /> : null}
       <canvas ref={captureCanvasRef} className="hidden" />
       <div className="pointer-events-none absolute inset-x-0 bottom-[3vmin] z-40 flex flex-col items-center gap-[1.5vmin]">
-        <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-[1.2vmin]">
-          <p className={`${displayFont.className} dock-chip ${error ? "bg-[#ff3b5c]" : "bg-[#ff4fa0]"}`}>
-            {error || message}
-          </p>
-          <ul className={`${displayFont.className} dock-chip flex flex-wrap items-center justify-center gap-x-[2.2vmin] bg-[#fff8ee] text-[#1d1b4b]`}>
-            {GESTURE_GUIDE.map((gesture) => (
-              <li key={gesture.label}>
-                <span className="mr-[0.6vmin] text-[1.25em] leading-none">{gesture.emoji}</span>
-                {gesture.label}
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="dock">
-          <button
-            type="button"
-            onClick={() => setPack(pack === "cute" ? "pixel" : "cute")}
-            className={`${displayFont.className} dock-button bg-[#7fcdf7]`}
-          >
-            {pack === "cute" ? "컴퓨터 스티커 ▶" : "캐릭터 스티커 ▶"}
-          </button>
-          {STICKERS.filter((sticker) => sticker.pack === pack).map((sticker) => {
-            return (
-              <button
-                key={sticker.id}
-                type="button"
-                aria-label={`${sticker.label} 스티커 붙이기`}
-                onClick={() => addSticker(sticker.id)}
-                className="h-[7.5vmin] min-h-12 w-[7.5vmin] min-w-12 transition hover:scale-110 active:scale-95"
-              >
-                <Image
-                  src={sticker.src}
-                  alt={sticker.label}
-                  width={512}
-                  height={512}
-                  loading="eager"
-                  className="h-full w-full object-contain"
-                />
-              </button>
-            );
-          })}
-          {stickers.length > 0 ? (
-            <button type="button" onClick={clearStickers} className={`${displayFont.className} dock-button bg-white`}>
-              모두 지우기
+        {/* 테두리와 그림자는 누를 수 있는 것에만 쓴다. 안내 문구와 손 모양 안내에는 넣지 않는다. */}
+        <p className={`${displayFont.className} kitsch-text text-[max(1.5rem,4.2vmin)] leading-none ${error ? "text-[#ff3b5c]" : "text-[#ff4fa0]"}`}>
+          {error || message}
+        </p>
+        <ul className={`${displayFont.className} flex max-w-[96vw] flex-wrap items-center justify-center gap-x-[2.2vmin] rounded-full bg-[#f0f0f0] px-[3vmin] py-[0.8vmin] text-[max(1.125rem,2.8vmin)] text-[#1d1b4b]`}>
+          {GESTURE_GUIDE.map((gesture) => (
+            <li key={gesture.label} className="flex items-center gap-[0.3vmin]">
+              {/* 이모지 글꼴을 직접 지정해야 글자와 세로 중심이 맞는다. */}
+              <span className="w-[1.25em] text-center font-['Apple_Color_Emoji','Segoe_UI_Emoji','Noto_Color_Emoji'] text-[1.25em] leading-none">
+                {gesture.emoji}
+              </span>
+              {gesture.label}
+            </li>
+          ))}
+        </ul>
+        <div className="relative">
+          <div className="dock">
+            <button type="button" aria-label="이전 스티커" onClick={() => pageStickers(-1)} className="dock-button bg-[#7fcdf7]">
+              ◀
             </button>
+            {/* 한 페이지에 11개(8.3vmin × 11). 손으로 밀어서 넘길 수도 있다. */}
+            <div
+              ref={stickerListRef}
+              className="flex w-[min(91.3vmin,60vw)] snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
+            >
+              {STICKERS.map((sticker) => (
+                <button
+                  key={sticker.id}
+                  type="button"
+                  aria-label={`${sticker.label} 스티커 붙이기`}
+                  onClick={() => addSticker(sticker.id)}
+                  className="h-[7.5vmin] w-[8.3vmin] shrink-0 snap-start px-[0.4vmin] transition active:scale-95"
+                >
+                  <Image
+                    src={sticker.src}
+                    alt={sticker.label}
+                    width={512}
+                    height={512}
+                    loading="eager"
+                    draggable={false}
+                    className="h-full w-full object-contain"
+                  />
+                </button>
+              ))}
+            </div>
+            <button type="button" aria-label="다음 스티커" onClick={() => pageStickers(1)} className="dock-button bg-[#7fcdf7]">
+              ▶
+            </button>
+          </div>
+          {/* dock 밖에 띄워서, 나타나도 스티커 줄이 가운데에 그대로 있게 한다. */}
+          {stickers.length > 0 ? (
+            <div className="pointer-events-auto absolute left-full top-1/2 ml-[1.5vmin] -translate-y-1/2">
+              <button type="button" onClick={clearStickers} className={`${displayFont.className} dock-button whitespace-nowrap bg-white leading-tight`}>
+                스티커
+                <br />
+                모두 지우기
+              </button>
+            </div>
           ) : null}
         </div>
       </div>

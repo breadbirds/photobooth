@@ -43,7 +43,7 @@ export function drawFrame(context: CanvasRenderingContext2D, width: number, heig
     return;
   }
 
-  const titleWidth = Math.min(Math.min(width, height) * 0.95, width * 0.5);
+  const titleWidth = Math.min(Math.min(width, height) * 1.07, width * 0.56);
 
   context.drawImage(
     titleImage,

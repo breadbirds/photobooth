@@ -27,15 +27,16 @@ body {
 
 /* 카메라 영역 위에 떠 있는 하단 UI 바 */
 @utility dock {
-  @apply pointer-events-auto flex max-w-[94vw] flex-wrap items-center justify-center gap-[1.2vmin] rounded-[4vmin] border-[3px] border-[#1d1b4b] bg-[#fff8ee] px-[2vmin] py-[1.2vmin] shadow-[0_6px_0_#1d1b4b];
+  @apply pointer-events-auto flex max-w-[94vw] flex-wrap items-center justify-center gap-[0.8vmin] rounded-[4vmin] border-[3px] border-[#1d1b4b] bg-[#f0f0f0] px-[2vmin] py-[1.2vmin] shadow-[0_6px_0_#1d1b4b];
 }
 
 @utility dock-chip {
   @apply pointer-events-auto rounded-full border-[3px] border-[#1d1b4b] px-[3vmin] py-[0.8vmin] text-[max(1.125rem,2.8vmin)] text-white shadow-[0_4px_0_#1d1b4b];
 }
 
+/* bottom-0.5: 아래 그림자(4px)까지 포함해 가운데에 오게 한다. */
 @utility dock-button {
-  @apply flex min-h-12 items-center justify-center rounded-full border-[3px] border-[#1d1b4b] px-[2.6vmin] py-[1.2vmin] text-[max(1rem,2.4vmin)] text-[#1d1b4b] shadow-[0_4px_0_#1d1b4b] transition active:translate-y-1 active:shadow-none disabled:opacity-50;
+  @apply relative bottom-0.5 flex min-h-12 items-center justify-center rounded-full border-[3px] border-[#1d1b4b] px-[2.6vmin] py-[1.2vmin] text-[max(1rem,2.4vmin)] text-[#1d1b4b] shadow-[0_4px_0_#1d1b4b] transition active:translate-y-1 active:shadow-none disabled:opacity-50;
 }
 
 @utility kitsch-text {

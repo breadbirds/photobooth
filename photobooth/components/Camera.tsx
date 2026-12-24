@@ -167,20 +167,19 @@ function findHandByGesture(results: GestureRecognizerResult, gestureName: string
   return gestureIndex === -1 ? null : results.landmarks[gestureIndex] ?? null;
 }
 
+// 진주빛 풍선 하트. scripts/pearl-heart.py 로 만든다.
+let heartImage: HTMLImageElement | null = null;
+
 function drawHeart(context: CanvasRenderingContext2D, x: number, y: number, size: number, rotate: number, alpha: number) {
+  if (!heartImage) {
+    return;
+  }
+
   context.save();
   context.translate(x, y);
   context.rotate((rotate * Math.PI) / 180);
-  context.scale(size / 32, size / 32);
   context.globalAlpha = alpha;
-  context.fillStyle = "#ff4d8d";
-  context.shadowColor = "rgba(244, 63, 94, 0.35)";
-  context.shadowBlur = 18;
-  context.beginPath();
-  context.moveTo(0, 10);
-  context.bezierCurveTo(-22, -6, -14, -24, 0, -12);
-  context.bezierCurveTo(14, -24, 22, -6, 0, 10);
-  context.fill();
+  context.drawImage(heartImage, -size * 0.8, -size * 0.8, size * 1.6, size * 1.6);
   context.restore();
 }
 
@@ -744,6 +743,12 @@ export default function Camera({ onCapture }: CameraProps) {
 
     const observer = new ResizeObserver(render);
     observer.observe(preview);
+    void loadStickerImage("/pearl-heart.png").then(
+      (image) => {
+        heartImage = image;
+      },
+      () => undefined,
+    );
     void prepareFrame().then(() => {
       ready = true;
       render();

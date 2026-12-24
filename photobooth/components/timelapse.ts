@@ -1,5 +1,3 @@
-import { drawFrame, prepareFrame } from "./frame";
-
 const FRAME_INTERVAL_MS = 200;
 const MAX_FRAMES = 150; // 30초 분량
 const PLAYBACK_INTERVAL_MS = 40; // 30초를 6초로 재생한다.
@@ -7,7 +5,12 @@ const VIDEO_HEIGHT = 480;
 const VIDEO_TYPE = "video/mp4;codecs=avc1.42E01E"; // 아이폰 앨범에 저장되는 형식
 
 // 최근 30초의 장면을 frames에 담는다. 찍기 전에는 브라우저 메모리에만 있다.
-export function recordFrames(video: HTMLVideoElement, preview: HTMLElement, frames: Blob[]) {
+export function recordFrames(
+  video: HTMLVideoElement,
+  preview: HTMLElement,
+  frames: Blob[],
+  drawScene: (context: CanvasRenderingContext2D, width: number, height: number) => void,
+) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
 
@@ -16,17 +19,15 @@ export function recordFrames(video: HTMLVideoElement, preview: HTMLElement, fram
       return;
     }
 
-    // 화면에 보이는 영역(object-cover)만 거울처럼 뒤집어 담는다. H.264는 짝수 크기만 받는다.
+    // H.264는 짝수 크기만 받는다.
     const width = Math.round((VIDEO_HEIGHT * preview.clientWidth) / preview.clientHeight / 2) * 2;
-    const scale = Math.max(width / video.videoWidth, VIDEO_HEIGHT / video.videoHeight);
 
     if (canvas.width !== width || canvas.height !== VIDEO_HEIGHT) {
       canvas.width = width;
       canvas.height = VIDEO_HEIGHT;
     }
 
-    context.setTransform(-scale, 0, 0, scale, width / 2, VIDEO_HEIGHT / 2);
-    context.drawImage(video, -video.videoWidth / 2, -video.videoHeight / 2);
+    drawScene(context, width, VIDEO_HEIGHT);
     canvas.toBlob(
       (blob) => {
         if (blob) {
@@ -58,11 +59,9 @@ export async function encodeTimelapse(frames: Blob[]): Promise<Blob | null> {
 
   canvas.width = first.width;
   canvas.height = first.height;
-  await prepareFrame();
 
   const draw = (image: ImageBitmap) => {
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    drawFrame(context, canvas.width, canvas.height);
     image.close();
   };
 

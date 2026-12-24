@@ -20,6 +20,7 @@ const VIDEO_WIDTH = 1280;
 const VIDEO_HEIGHT = 720;
 const V_TRIGGER_DELAY_MS = 300;
 const COUNTDOWN_START = 3;
+const MAX_STICKERS = 20;
 const STICKER_SCALE = 0.14; // 화면 짧은 변 대비 스티커 크기 (미리보기 = 사진)
 const HEART_BURST_DURATION_MS = 2800;
 const HEART_BURST_INTERVAL_MS = 1400;
@@ -59,9 +60,11 @@ type Motion = {
   rotate: number;
   phase: number;
   movedAt: number;
+  image?: HTMLImageElement; // 사진과 타임랩스에 그릴 그림
 };
 
 const DRIFT_SPEED = 0.05;
+const BOUNCE = 0.25; // 벽에 부딪힌 뒤 남는 속도의 비율
 const MAX_FLING_SPEED = 1.6;
 const HAND_PUSH_POINTS = [8, 9]; // 검지 끝, 손바닥 가운데
 const HAND_RADIUS = 0.05; // 손이 스티커에 닿았다고 보는 거리(짧은 변 대비)
@@ -215,6 +218,26 @@ function drawHeartBursts(
   });
 }
 
+function drawStickers(context: CanvasRenderingContext2D, motions: Iterable<Motion>, width: number, height: number) {
+  const unit = Math.min(width, height);
+
+  for (const motion of motions) {
+    if (!motion.image) {
+      continue;
+    }
+
+    const size = unit * motion.size;
+
+    context.save();
+    context.translate(width * motion.x, height * motion.y);
+    context.rotate((motion.rotate * Math.PI) / 180);
+    context.shadowColor = "rgba(0, 0, 0, 0.25)";
+    context.shadowBlur = unit / 36;
+    context.drawImage(motion.image, -size / 2, -size / 2, size, size);
+    context.restore();
+  }
+}
+
 export default function Camera({ onCapture }: CameraProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
@@ -259,21 +282,43 @@ export default function Camera({ onCapture }: CameraProps) {
 
   const addSticker = useCallback((stickerId: string, at?: Landmark) => {
     const id = crypto.randomUUID();
-    const scale = STICKERS.find((item) => item.id === stickerId)?.scale ?? 1;
+    const asset = STICKERS.find((item) => item.id === stickerId);
+
+    if (!asset) {
+      return;
+    }
+
     const motion: Motion = {
       x: at ? Math.min(Math.max(at.x, 0.1), 0.9) : 0.3 + Math.random() * 0.4,
       y: at ? Math.min(Math.max(at.y, 0.1), 0.9) : 0.35 + Math.random() * 0.3,
       vx: 0,
       vy: 0,
-      size: STICKER_SCALE * scale,
+      size: STICKER_SCALE * (asset.scale ?? 1),
       rotate: 0,
       phase: Math.random() * Math.PI * 2,
       movedAt: 0,
     };
 
     drift(motion);
+    loadStickerImage(asset.src).then(
+      (image) => {
+        motion.image = image;
+      },
+      () => undefined,
+    );
+
+    // 가득 차면 가장 먼저 꺼낸 스티커를 치운다. 지금 잡고 있는 것은 남긴다.
+    const oldest =
+      motionsRef.current.size >= MAX_STICKERS
+        ? [...motionsRef.current.keys()].find((key) => key !== activeStickerIdRef.current)
+        : undefined;
+
+    if (oldest) {
+      motionsRef.current.delete(oldest);
+    }
+
     motionsRef.current.set(id, motion);
-    setStickers((current) => [...current, { id, stickerId }]);
+    setStickers((current) => [...current.filter((sticker) => sticker.id !== oldest), { id, stickerId }]);
   }, []);
 
   const removeSticker = useCallback((id: string) => {
@@ -482,6 +527,33 @@ export default function Camera({ onCapture }: CameraProps) {
     selectSticker(null);
   }, [selectSticker]);
 
+  // 화면에 보이는 그대로(카메라, 하트, 축하 문구, 스티커) 그린다. 사진과 타임랩스가 함께 쓴다.
+  const drawScene = useCallback((context: CanvasRenderingContext2D, width: number, height: number) => {
+    const video = videoRef.current;
+
+    if (!video || !video.videoWidth) {
+      return;
+    }
+
+    const { videoWidth, videoHeight } = video;
+    const scale = Math.max(width / videoWidth, height / videoHeight);
+    const left = (width - videoWidth * scale) / 2;
+    const top = (height - videoHeight * scale) / 2;
+
+    context.save();
+    context.translate(left, top);
+    context.scale(scale, scale);
+    context.save();
+    context.translate(videoWidth, 0);
+    context.scale(-1, 1);
+    context.drawImage(video, 0, 0);
+    context.restore();
+    drawHeartBursts(context, heartBurstsRef.current, videoWidth, videoHeight, Date.now(), true);
+    context.restore();
+    drawFrame(context, width, height);
+    drawStickers(context, motionsRef.current.values(), width, height);
+  }, []);
+
   const capture = useCallback(() => {
     if (hasCapturedRef.current) {
       return;
@@ -510,56 +582,14 @@ export default function Camera({ onCapture }: CameraProps) {
       return;
     }
 
-    const now = Date.now();
-
-    context.save();
-    context.translate((canvas.width - videoWidth) / 2, (canvas.height - videoHeight) / 2);
-    context.save();
-    context.translate(videoWidth, 0);
-    context.scale(-1, 1);
-    context.drawImage(video, 0, 0, videoWidth, videoHeight);
-    context.restore();
-    heartBurstsRef.current = filterActiveHeartBursts(heartBurstsRef.current, now);
-    drawHeartBursts(context, heartBurstsRef.current, videoWidth, videoHeight, now, true);
-    context.restore();
-
     playShutterSound();
 
-    const composeStickers = async () => {
-      await prepareFrame();
-      drawFrame(context, canvas.width, canvas.height);
-
-      for (const sticker of stickers) {
-        const stickerAsset = STICKERS.find((item) => item.id === sticker.stickerId);
-
-        const motion = motionsRef.current.get(sticker.id);
-
-        if (!stickerAsset || !motion) {
-          continue;
-        }
-
-        try {
-          const image = await loadStickerImage(stickerAsset.src);
-          const stickerSize = Math.round(Math.min(canvas.width, canvas.height) * motion.size);
-
-          context.save();
-          context.translate(canvas.width * motion.x, canvas.height * motion.y);
-          context.rotate((motion.rotate * Math.PI) / 180);
-          context.shadowColor = "rgba(0, 0, 0, 0.25)";
-          context.shadowBlur = 20;
-          context.drawImage(image, -stickerSize / 2, -stickerSize / 2, stickerSize, stickerSize);
-          context.restore();
-        } catch {
-          continue;
-        }
-      }
-
+    void prepareFrame().then(() => {
+      drawScene(context, canvas.width, canvas.height);
       hasCapturedRef.current = true;
       onCapture(canvas.toDataURL("image/jpeg", 0.85), [...timelapseFramesRef.current]);
-    };
-
-    void composeStickers();
-  }, [onCapture, stickers]);
+    });
+  }, [drawScene, onCapture]);
 
   const startCountdown = useCallback(() => {
     if (vTriggerTimeoutRef.current) {
@@ -624,11 +654,11 @@ export default function Camera({ onCapture }: CameraProps) {
 
   useEffect(() => {
     if (videoRef.current && previewRef.current) {
-      return recordFrames(videoRef.current, previewRef.current, timelapseFramesRef.current);
+      return recordFrames(videoRef.current, previewRef.current, timelapseFramesRef.current, drawScene);
     }
-  }, []);
+  }, [drawScene]);
 
-  // 스티커를 둥둥 떠다니게 한다. 벽에 닿으면 튕기고, 던진 속도는 서서히 기본 속도로 줄어든다.
+  // 스티커를 둥둥 떠다니게 한다. 벽에 닿으면 살살 튕기고, 던진 속도는 서서히 기본 속도로 줄어든다.
   useEffect(() => {
     let animationFrameId = 0;
     let last = performance.now();
@@ -659,14 +689,16 @@ export default function Camera({ onCapture }: CameraProps) {
             motion.x += (motion.vx * unit * seconds) / width;
             motion.y += (motion.vy * unit * seconds) / height;
 
-            if (motion.x < halfX || motion.x > 1 - halfX) {
-              motion.x = Math.min(Math.max(motion.x, halfX), 1 - halfX);
-              motion.vx *= -1;
-            }
+            const hitX = motion.x < halfX || motion.x > 1 - halfX;
+            const hitY = motion.y < halfY || motion.y > 1 - halfY;
 
-            if (motion.y < halfY || motion.y > 1 - halfY) {
+            if (hitX || hitY) {
+              const soft = Math.min(Math.max(BOUNCE, DRIFT_SPEED / Math.hypot(motion.vx, motion.vy)), 1);
+
+              motion.x = Math.min(Math.max(motion.x, halfX), 1 - halfX);
               motion.y = Math.min(Math.max(motion.y, halfY), 1 - halfY);
-              motion.vy *= -1;
+              motion.vx *= hitX ? -soft : soft;
+              motion.vy *= hitY ? -soft : soft;
             }
 
             motion.rotate = Math.sin(now / 700 + motion.phase) * 8;

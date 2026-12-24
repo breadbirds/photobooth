@@ -109,22 +109,25 @@ export default function PhotoResult({ image, timelapse, onRetake }: PhotoResultP
         unoptimized
         className="h-full w-full object-contain"
       />
-      <div className="pointer-events-none absolute inset-x-0 bottom-[3vmin] z-40 flex flex-col items-center gap-[1.5vmin]">
-        <p className={`${displayFont.className} dock-chip ${error ? "bg-[#ff3b5c]" : "bg-[#ff4fa0]"}`}>
-          {error || "QR 만드는 중…"}
-        </p>
-        <div className={`${displayFont.className} dock`}>
-          <button type="button" onClick={onRetake} className="dock-button bg-white">
-            다시 찍기
-          </button>
+      {blobUrl ? (
+        <QRModal image={image} url={blobUrl} onClose={onRetake} />
+      ) : (
+        <div className="pointer-events-none absolute inset-x-0 bottom-[3vmin] z-40 flex flex-col items-center gap-[1.5vmin]">
+          <p className={`${displayFont.className} dock-chip ${error ? "bg-[#ff3b5c]" : "bg-[#ff4fa0]"}`}>
+            {error || "QR 만드는 중…"}
+          </p>
           {error ? (
-            <button type="button" onClick={retryUpload} className="dock-button bg-[#ffd60a]">
-              QR 다시 만들기
-            </button>
+            <div className={`${displayFont.className} dock`}>
+              <button type="button" onClick={onRetake} className="dock-button bg-white">
+                다시 찍기
+              </button>
+              <button type="button" onClick={retryUpload} className="dock-button bg-[#ffd60a]">
+                QR 다시 만들기
+              </button>
+            </div>
           ) : null}
         </div>
-      </div>
-      {blobUrl ? <QRModal image={image} url={blobUrl} onClose={onRetake} /> : null}
+      )}
       <div className="shutter-flash pointer-events-none absolute inset-0 z-[60] bg-white" />
     </div>
   );

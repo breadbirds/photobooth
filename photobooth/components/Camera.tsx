@@ -38,14 +38,59 @@ type Sticker = {
   id: string;
   label: string;
   src: string;
+  pack: "pixel" | "cute";
+  scale?: number; // 기본 크기 대비 배율
 };
 
 type StickerInstance = {
   id: string;
   stickerId: string;
+};
+
+// 떠다니는 스티커의 위치·속도. 매 프레임 바뀌므로 state가 아니라 ref에 두고 DOM에 직접 쓴다.
+// x, y: 화면 비율(0~1) / vx, vy: 초당 이동량(짧은 변 대비 비율) / size: 짧은 변 대비 크기
+type Motion = {
   x: number;
   y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  rotate: number;
+  phase: number;
+  movedAt: number;
 };
+
+const DRIFT_SPEED = 0.05;
+const MAX_FLING_SPEED = 1.6;
+const HAND_PUSH_POINTS = [8, 9]; // 검지 끝, 손바닥 가운데
+const HAND_RADIUS = 0.05; // 손이 스티커에 닿았다고 보는 거리(짧은 변 대비)
+const HAND_PUSH_SPEED = 0.35;
+const THUMB_SPAWN_INTERVAL_MS = 1200;
+// 화면에 보여 주는 손 모양 안내
+const GESTURE_GUIDE = [
+  { emoji: "✌️", label: "찰칵" },
+  { emoji: "✊", label: "촬영 취소" },
+  { emoji: "👍", label: "스티커 꺼내기" },
+  { emoji: "🤟", label: "하트" },
+  { emoji: "🖐️", label: "스티커 밀기" },
+];
+
+function placeSticker(element: HTMLElement | undefined, motion: Motion) {
+  if (!element) {
+    return;
+  }
+
+  element.style.left = `${motion.x * 100}%`;
+  element.style.top = `${motion.y * 100}%`;
+  element.style.rotate = `${motion.rotate}deg`;
+}
+
+function drift(motion: Motion) {
+  const angle = Math.random() * Math.PI * 2;
+
+  motion.vx = Math.cos(angle) * DRIFT_SPEED;
+  motion.vy = Math.sin(angle) * DRIFT_SPEED;
+}
 
 type HeartBurst = {
   id: string;
@@ -54,15 +99,24 @@ type HeartBurst = {
   startedAt: number;
 };
 
+// 픽셀 컴퓨터 스타일. px-*.svg 는 scripts/stickers.mjs 로 만든다.
 const STICKERS: Sticker[] = [
-  { id: "heart", label: "하트", src: "/stickers/heart.svg" },
-  { id: "sparkle", label: "반짝이", src: "/stickers/sparkle.svg" },
-  { id: "flower", label: "꽃", src: "/stickers/flower.svg" },
-  { id: "smiley", label: "스마일", src: "/stickers/smiley.svg" },
-  { id: "bow", label: "리본", src: "/stickers/bow.svg" },
-  { id: "sunglasses", label: "선글라스", src: "/stickers/sunglasses.svg" },
-  { id: "cap", label: "학사모", src: "/stickers/cap.svg" },
-  { id: "eyes", label: "눈", src: "/stickers/eyes.svg" },
+  { id: "black-cat", label: "검정 고양이", pack: "pixel", src: "/stickers/px-cat.svg" },
+  { id: "clover", label: "네잎클로버", pack: "pixel", src: "/stickers/px-clover.svg" },
+  { id: "heart-pink", label: "분홍 하트", pack: "pixel", src: "/stickers/px-heart-pink.svg" },
+  { id: "heart-sky", label: "하늘 하트", pack: "pixel", src: "/stickers/px-heart-sky.svg" },
+  { id: "bubble", label: "축하해 말풍선", pack: "pixel", src: "/stickers/px-bubble.svg", scale: 1.5 },
+  { id: "404", label: "404", pack: "pixel", src: "/stickers/px-404.svg", scale: 1.2 },
+  { id: "200", label: "200", pack: "pixel", src: "/stickers/px-200.svg", scale: 1.2 },
+  { id: "computer", label: "컴퓨터", pack: "pixel", src: "/stickers/px-computer.svg" },
+  { id: "cursor", label: "마우스 커서", pack: "pixel", src: "/stickers/px-cursor.svg" },
+  { id: "hourglass", label: "모래시계", pack: "pixel", src: "/stickers/px-hourglass.svg" },
+  { id: "claude", label: "클로드", pack: "pixel", src: "/stickers/px-claude.svg", scale: 0.8 },
+  { id: "gpt", label: "지피티", pack: "pixel", src: "/stickers/px-gpt.svg", scale: 0.8 },
+  // 크레용 손그림 캐릭터. cute-*.png 는 AI로 생성한 그림을 오려 내고 노트북만 갤럭시북으로 고친 것이다.
+  { id: "chick", label: "학사모 병아리", pack: "cute", src: "/stickers/cute-chick-galaxybook.png" },
+  { id: "cat", label: "코딩하는 고양이", pack: "cute", src: "/stickers/cute-cat-galaxybook.png" },
+  { id: "bear", label: "꽃다발 곰", pack: "cute", src: "/stickers/cute-bear.png" },
 ];
 
 function hasGesture(results: GestureRecognizerResult, gestureName: string) {
@@ -170,6 +224,13 @@ export default function Camera({ onCapture }: CameraProps) {
   const lastHeartBurstAtRef = useRef(0);
   const heartBurstsRef = useRef<HeartBurst[]>([]);
   const dragCenterOffsetRef = useRef({ x: 0, y: 0 });
+  const dragStartRef = useRef({ x: 0, y: 0 });
+  const hasDraggedRef = useRef(false);
+  const motionsRef = useRef(new Map<string, Motion>());
+  const stickerElementsRef = useRef(new Map<string, HTMLElement>());
+  const handPointsRef = useRef<(Landmark | null)[][]>([]);
+  const lastHandsAtRef = useRef(0);
+  const lastThumbSpawnAtRef = useRef(0);
   const isDraggingRef = useRef(false);
   const activePointerIdRef = useRef<number | null>(null);
   const activeStickerIdRef = useRef<string | null>(null);
@@ -180,39 +241,120 @@ export default function Camera({ onCapture }: CameraProps) {
   const [error, setError] = useState("");
   const [stickers, setStickers] = useState<StickerInstance[]>([]);
   const [activeStickerId, setActiveStickerId] = useState<string | null>(null);
+  const [pack, setPack] = useState<Sticker["pack"]>("cute");
 
   const activeSticker = activeStickerId
     ? stickers.find((sticker) => sticker.id === activeStickerId) ?? null
     : null;
 
-  const addSticker = useCallback((stickerId: string) => {
-    const id = crypto.randomUUID();
-
-    setStickers((current) => [
-      ...current,
-      {
-        id,
-        stickerId,
-        x: 0.3 + (current.length % 5) * 0.1,
-        y: 0.5 + (current.length % 2) * 0.08,
-      },
-    ]);
-
+  const selectSticker = useCallback((id: string | null) => {
     setActiveStickerId(id);
     activeStickerIdRef.current = id;
   }, []);
 
-  const removeSticker = useCallback((id: string) => {
-    setStickers((current) => current.filter((sticker) => sticker.id !== id));
-    setActiveStickerId(null);
-    activeStickerIdRef.current = null;
+  const addSticker = useCallback((stickerId: string, at?: Landmark) => {
+    const id = crypto.randomUUID();
+    const scale = STICKERS.find((item) => item.id === stickerId)?.scale ?? 1;
+    const motion: Motion = {
+      x: at ? Math.min(Math.max(at.x, 0.1), 0.9) : 0.3 + Math.random() * 0.4,
+      y: at ? Math.min(Math.max(at.y, 0.1), 0.9) : 0.35 + Math.random() * 0.3,
+      vx: 0,
+      vy: 0,
+      size: STICKER_SCALE * scale,
+      rotate: 0,
+      phase: Math.random() * Math.PI * 2,
+      movedAt: 0,
+    };
+
+    drift(motion);
+    motionsRef.current.set(id, motion);
+    setStickers((current) => [...current, { id, stickerId }]);
   }, []);
 
+  const removeSticker = useCallback((id: string) => {
+    motionsRef.current.delete(id);
+    setStickers((current) => current.filter((sticker) => sticker.id !== id));
+    selectSticker(null);
+  }, [selectSticker]);
+
   const clearStickers = useCallback(() => {
+    motionsRef.current.clear();
     setStickers([]);
-    setActiveStickerId(null);
-    activeStickerIdRef.current = null;
-  }, []);
+    selectSticker(null);
+  }, [selectSticker]);
+
+  // 카메라에 잡힌 손으로 스티커를 밀고, 엄지척을 하면 손 위치에 스티커를 꺼낸다.
+  const handleHands = useCallback((results: GestureRecognizerResult) => {
+    const preview = previewRef.current;
+    const video = videoRef.current;
+
+    if (!preview || !video || !video.videoWidth) {
+      return;
+    }
+
+    const { clientWidth: width, clientHeight: height } = preview;
+    const unit = Math.min(width, height);
+    // 좌우 반전 + object-cover 로 잘린 영상 좌표를 화면 비율 좌표로 바꾼다.
+    const cover = Math.max(width / video.videoWidth, height / video.videoHeight);
+    const toScreen = (point: Landmark | undefined) =>
+      point
+        ? {
+            x: ((1 - point.x) * video.videoWidth * cover - (video.videoWidth * cover - width) / 2) / width,
+            y: (point.y * video.videoHeight * cover - (video.videoHeight * cover - height) / 2) / height,
+          }
+        : null;
+
+    const now = performance.now();
+    const seconds = Math.max((now - lastHandsAtRef.current) / 1000, 0.008);
+    const hands = results.landmarks.map((hand) => HAND_PUSH_POINTS.map((index) => toScreen(hand[index])));
+    const previousHands = handPointsRef.current;
+
+    lastHandsAtRef.current = now;
+    handPointsRef.current = hands;
+
+    // 카운트다운 중에는 스티커가 고정된다.
+    if (stateRef.current === "countdown") {
+      return;
+    }
+
+    hands.forEach((points, handIndex) => {
+      points.forEach((point, pointIndex) => {
+        if (!point) {
+          return;
+        }
+
+        const previous = seconds < 0.2 ? previousHands[handIndex]?.[pointIndex] : null;
+        const handVx = previous ? ((point.x - previous.x) * width) / unit / seconds : 0;
+        const handVy = previous ? ((point.y - previous.y) * height) / unit / seconds : 0;
+
+        motionsRef.current.forEach((motion, id) => {
+          const dx = ((motion.x - point.x) * width) / unit;
+          const dy = ((motion.y - point.y) * height) / unit;
+          const distance = Math.hypot(dx, dy);
+
+          if (id === activeStickerIdRef.current || distance > motion.size / 2 + HAND_RADIUS) {
+            return;
+          }
+
+          // 손 반대쪽으로 밀어내고, 손이 움직이던 속도를 더한다.
+          const angle = distance > 0.001 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
+          const vx = Math.cos(angle) * HAND_PUSH_SPEED + handVx;
+          const vy = Math.sin(angle) * HAND_PUSH_SPEED + handVy;
+          const limit = Math.min(MAX_FLING_SPEED / Math.hypot(vx, vy), 1);
+
+          motion.vx = vx * limit;
+          motion.vy = vy * limit;
+        });
+      });
+    });
+
+    const thumbTip = toScreen(findHandByGesture(results, "Thumb_Up")?.[4]);
+
+    if (thumbTip && Date.now() - lastThumbSpawnAtRef.current > THUMB_SPAWN_INTERVAL_MS) {
+      lastThumbSpawnAtRef.current = Date.now();
+      addSticker(STICKERS[Math.floor(Math.random() * STICKERS.length)].id, thumbTip);
+    }
+  }, [addSticker]);
 
   const showHeartBurst = useCallback((hand: Landmark[]) => {
     const thumbTip = hand[4];
@@ -234,59 +376,89 @@ export default function Camera({ onCapture }: CameraProps) {
   const updateStickerPosition = useCallback((clientX: number, clientY: number) => {
     const preview = previewRef.current;
     const activeStickerInstanceId = activeStickerIdRef.current;
+    const motion = activeStickerInstanceId ? motionsRef.current.get(activeStickerInstanceId) : undefined;
 
-    if (!preview || !activeStickerInstanceId) {
+    if (!preview || !activeStickerInstanceId || !motion) {
       return;
     }
 
+    if (Math.hypot(clientX - dragStartRef.current.x, clientY - dragStartRef.current.y) > 8) {
+      hasDraggedRef.current = true;
+    }
+
     const bounds = preview.getBoundingClientRect();
-    const halfWidth = (Math.min(bounds.width, bounds.height) * STICKER_SCALE) / 2;
-    const halfHeight = halfWidth;
+    const unit = Math.min(bounds.width, bounds.height);
+    const half = (unit * motion.size) / 2;
 
     const nextX = Math.min(
-      Math.max(clientX - bounds.left - dragCenterOffsetRef.current.x, halfWidth),
-      bounds.width - halfWidth,
-    );
+      Math.max(clientX - bounds.left - dragCenterOffsetRef.current.x, half),
+      bounds.width - half,
+    ) / bounds.width;
     const nextY = Math.min(
-      Math.max(clientY - bounds.top - dragCenterOffsetRef.current.y, halfHeight),
-      bounds.height - halfHeight,
-    );
+      Math.max(clientY - bounds.top - dragCenterOffsetRef.current.y, half),
+      bounds.height - half,
+    ) / bounds.height;
 
-    setStickers((current) =>
-      current.map((sticker) =>
-        sticker.id === activeStickerInstanceId
-          ? { ...sticker, x: nextX / bounds.width, y: nextY / bounds.height }
-          : sticker,
-      ),
-    );
+    // 손을 뗄 때 던지는 방향으로 날아가도록 끄는 속도를 기억해 둔다.
+    const now = performance.now();
+    const seconds = Math.max((now - motion.movedAt) / 1000, 0.008);
+
+    motion.vx = ((nextX - motion.x) * bounds.width) / unit / seconds;
+    motion.vy = ((nextY - motion.y) * bounds.height) / unit / seconds;
+    motion.movedAt = now;
+    motion.x = nextX;
+    motion.y = nextY;
+    placeSticker(stickerElementsRef.current.get(activeStickerInstanceId), motion);
   }, []);
 
   const beginStickerDrag = useCallback((clientX: number, clientY: number, pointerId: number, stickerId: string) => {
     const preview = previewRef.current;
-    const activeStickerInstance = stickers.find((sticker) => sticker.id === stickerId);
+    const motion = motionsRef.current.get(stickerId);
 
-    if (!preview || !activeStickerInstance) {
+    if (!preview || !motion) {
       return;
     }
 
     const bounds = preview.getBoundingClientRect();
-    const stickerCenterX = bounds.left + bounds.width * activeStickerInstance.x;
-    const stickerCenterY = bounds.top + bounds.height * activeStickerInstance.y;
 
-    setActiveStickerId(stickerId);
-    activeStickerIdRef.current = stickerId;
+    selectSticker(stickerId);
     activePointerIdRef.current = pointerId;
     isDraggingRef.current = true;
+    hasDraggedRef.current = false;
+    dragStartRef.current = { x: clientX, y: clientY };
+    motion.movedAt = performance.now();
     dragCenterOffsetRef.current = {
-      x: clientX - stickerCenterX,
-      y: clientY - stickerCenterY,
+      x: clientX - (bounds.left + bounds.width * motion.x),
+      y: clientY - (bounds.top + bounds.height * motion.y),
     };
-  }, [stickers]);
+  }, [selectSticker]);
 
+  // 끌다가 놓으면 던진 방향으로 다시 떠다니고, 톡 누르기만 하면 멈춘 채 선택된다(× 로 지울 수 있게).
   const stopDragging = useCallback(() => {
+    if (!isDraggingRef.current) {
+      return;
+    }
+
     isDraggingRef.current = false;
     activePointerIdRef.current = null;
-  }, []);
+
+    const motion = activeStickerIdRef.current ? motionsRef.current.get(activeStickerIdRef.current) : undefined;
+
+    if (!motion || !hasDraggedRef.current) {
+      return;
+    }
+
+    const speed = Math.hypot(motion.vx, motion.vy);
+
+    if (performance.now() - motion.movedAt > 100 || speed < DRIFT_SPEED) {
+      drift(motion);
+    } else if (speed > MAX_FLING_SPEED) {
+      motion.vx *= MAX_FLING_SPEED / speed;
+      motion.vy *= MAX_FLING_SPEED / speed;
+    }
+
+    selectSticker(null);
+  }, [selectSticker]);
 
   const capture = useCallback(() => {
     if (hasCapturedRef.current) {
@@ -336,26 +508,22 @@ export default function Camera({ onCapture }: CameraProps) {
       for (const sticker of stickers) {
         const stickerAsset = STICKERS.find((item) => item.id === sticker.stickerId);
 
-        if (!stickerAsset) {
+        const motion = motionsRef.current.get(sticker.id);
+
+        if (!stickerAsset || !motion) {
           continue;
         }
 
         try {
           const image = await loadStickerImage(stickerAsset.src);
-          const stickerX = canvas.width * sticker.x;
-          const stickerY = canvas.height * sticker.y;
-          const stickerSize = Math.round(Math.min(canvas.width, canvas.height) * STICKER_SCALE);
+          const stickerSize = Math.round(Math.min(canvas.width, canvas.height) * motion.size);
 
           context.save();
+          context.translate(canvas.width * motion.x, canvas.height * motion.y);
+          context.rotate((motion.rotate * Math.PI) / 180);
           context.shadowColor = "rgba(0, 0, 0, 0.25)";
           context.shadowBlur = 20;
-          context.drawImage(
-            image,
-            stickerX - stickerSize / 2,
-            stickerY - stickerSize / 2,
-            stickerSize,
-            stickerSize,
-          );
+          context.drawImage(image, -stickerSize / 2, -stickerSize / 2, stickerSize, stickerSize);
           context.restore();
         } catch {
           continue;
@@ -429,6 +597,64 @@ export default function Camera({ onCapture }: CameraProps) {
     stateRef.current = "camera";
     capture();
   }, [capture, countdown, screenState]);
+
+  // 스티커를 둥둥 떠다니게 한다. 벽에 닿으면 튕기고, 던진 속도는 서서히 기본 속도로 줄어든다.
+  useEffect(() => {
+    let animationFrameId = 0;
+    let last = performance.now();
+
+    const tick = (now: number) => {
+      const seconds = Math.min((now - last) / 1000, 0.05);
+      const preview = previewRef.current;
+
+      last = now;
+
+      if (preview) {
+        const { clientWidth: width, clientHeight: height } = preview;
+        const unit = Math.min(width, height);
+
+        motionsRef.current.forEach((motion, id) => {
+          if (id !== activeStickerIdRef.current && stateRef.current !== "countdown") {
+            const halfX = (motion.size * unit) / 2 / width;
+            const halfY = (motion.size * unit) / 2 / height;
+            const speed = Math.hypot(motion.vx, motion.vy);
+
+            if (speed > DRIFT_SPEED) {
+              const slow = Math.max(DRIFT_SPEED / speed, 1 - 1.5 * seconds);
+
+              motion.vx *= slow;
+              motion.vy *= slow;
+            }
+
+            motion.x += (motion.vx * unit * seconds) / width;
+            motion.y += (motion.vy * unit * seconds) / height;
+
+            if (motion.x < halfX || motion.x > 1 - halfX) {
+              motion.x = Math.min(Math.max(motion.x, halfX), 1 - halfX);
+              motion.vx *= -1;
+            }
+
+            if (motion.y < halfY || motion.y > 1 - halfY) {
+              motion.y = Math.min(Math.max(motion.y, halfY), 1 - halfY);
+              motion.vy *= -1;
+            }
+
+            motion.rotate = Math.sin(now / 700 + motion.phase) * 8;
+          }
+
+          placeSticker(stickerElementsRef.current.get(id), motion);
+        });
+      }
+
+      animationFrameId = window.requestAnimationFrame(tick);
+    };
+
+    animationFrameId = window.requestAnimationFrame(tick);
+
+    return () => {
+      window.cancelAnimationFrame(animationFrameId);
+    };
+  }, []);
 
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
@@ -543,6 +769,7 @@ export default function Camera({ onCapture }: CameraProps) {
       }
 
       drawHands(results);
+      handleHands(results);
       const iLoveYouHand = findHandByGesture(results, "ILoveYou");
       const hasVictory = hasGesture(results, "Victory");
       const hasClosedFist = hasGesture(results, "Closed_Fist");
@@ -654,10 +881,14 @@ export default function Camera({ onCapture }: CameraProps) {
       });
       gestureRecognizer?.close();
     };
-  }, [cancelCountdown, showHeartBurst, startCountdown]);
+  }, [cancelCountdown, handleHands, showHeartBurst, startCountdown]);
 
   return (
-    <div ref={previewRef} className="relative h-dvh w-screen overflow-hidden bg-zinc-950">
+    <div
+      ref={previewRef}
+      onPointerDown={() => selectSticker(null)}
+      className="relative h-dvh w-screen overflow-hidden bg-zinc-950"
+    >
       <video
         ref={videoRef}
         className="h-full w-full scale-x-[-1] object-cover"
@@ -673,17 +904,23 @@ export default function Camera({ onCapture }: CameraProps) {
           return null;
         }
 
+        const size = STICKER_SCALE * (stickerAsset.scale ?? 1) * 100;
         const isActiveSticker = activeSticker?.id === sticker.id;
 
         return (
           <div
             key={sticker.id}
-            style={{
-              left: `${sticker.x * 100}%`,
-              top: `${sticker.y * 100}%`,
-              width: `${STICKER_SCALE * 100}vmin`,
-              height: `${STICKER_SCALE * 100}vmin`,
+            ref={(element) => {
+              const motion = motionsRef.current.get(sticker.id);
+
+              if (element && motion) {
+                stickerElementsRef.current.set(sticker.id, element);
+                placeSticker(element, motion);
+              } else {
+                stickerElementsRef.current.delete(sticker.id);
+              }
             }}
+            style={{ width: `${size}vmin`, height: `${size}vmin` }}
             className={`absolute -translate-x-1/2 -translate-y-1/2 ${isActiveSticker ? "z-30" : "z-20"}`}
           >
             <button
@@ -721,6 +958,7 @@ export default function Camera({ onCapture }: CameraProps) {
               <button
                 type="button"
                 aria-label={`${stickerAsset.label} 스티커 지우기`}
+                onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => removeSticker(sticker.id)}
                 className="absolute -right-[1.5vmin] -top-[1.5vmin] flex h-[5vmin] min-h-10 w-[5vmin] min-w-10 items-center justify-center rounded-full border-[3px] border-[#1d1b4b] bg-[#ff4fa0] text-[max(1.25rem,3vmin)] font-bold leading-none text-white shadow-[0_3px_0_#1d1b4b]"
               >
@@ -733,21 +971,47 @@ export default function Camera({ onCapture }: CameraProps) {
       {screenState === "countdown" ? <Countdown value={countdown} /> : null}
       <canvas ref={captureCanvasRef} className="hidden" />
       <div className="pointer-events-none absolute inset-x-0 bottom-[3vmin] z-40 flex flex-col items-center gap-[1.5vmin]">
-        <p className={`${displayFont.className} dock-chip ${error ? "bg-[#ff3b5c]" : "bg-[#ff4fa0]"}`}>
-          {error || message}
-        </p>
+        <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-[1.2vmin]">
+          <p className={`${displayFont.className} dock-chip ${error ? "bg-[#ff3b5c]" : "bg-[#ff4fa0]"}`}>
+            {error || message}
+          </p>
+          <ul className={`${displayFont.className} dock-chip flex flex-wrap items-center justify-center gap-x-[2.2vmin] bg-[#fff8ee] text-[#1d1b4b]`}>
+            {GESTURE_GUIDE.map((gesture) => (
+              <li key={gesture.label}>
+                <span className="mr-[0.6vmin] text-[1.25em] leading-none">{gesture.emoji}</span>
+                {gesture.label}
+              </li>
+            ))}
+          </ul>
+        </div>
         <div className="dock">
-          {STICKERS.map((sticker) => (
-            <button
-              key={sticker.id}
-              type="button"
-              aria-label={`${sticker.label} 스티커 붙이기`}
-              onClick={() => addSticker(sticker.id)}
-              className="h-[7.5vmin] min-h-12 w-[7.5vmin] min-w-12 rounded-full transition hover:scale-110 active:scale-95"
-            >
-              <Image src={sticker.src} alt={sticker.label} width={512} height={512} loading="eager" className="h-full w-full object-contain" />
-            </button>
-          ))}
+          <button
+            type="button"
+            onClick={() => setPack(pack === "cute" ? "pixel" : "cute")}
+            className={`${displayFont.className} dock-button bg-[#7fcdf7]`}
+          >
+            {pack === "cute" ? "컴퓨터 스티커 ▶" : "캐릭터 스티커 ▶"}
+          </button>
+          {STICKERS.filter((sticker) => sticker.pack === pack).map((sticker) => {
+            return (
+              <button
+                key={sticker.id}
+                type="button"
+                aria-label={`${sticker.label} 스티커 붙이기`}
+                onClick={() => addSticker(sticker.id)}
+                className="h-[7.5vmin] min-h-12 w-[7.5vmin] min-w-12 transition hover:scale-110 active:scale-95"
+              >
+                <Image
+                  src={sticker.src}
+                  alt={sticker.label}
+                  width={512}
+                  height={512}
+                  loading="eager"
+                  className="h-full w-full object-contain"
+                />
+              </button>
+            );
+          })}
           {stickers.length > 0 ? (
             <button type="button" onClick={clearStickers} className={`${displayFont.className} dock-button bg-white`}>
               모두 지우기

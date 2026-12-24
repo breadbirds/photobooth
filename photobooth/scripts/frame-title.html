@@ -5,10 +5,12 @@
   제주돌담체(얼리폰트)는 웹폰트 탑재에 별도 허락이 필요해서, 폰트 파일 대신 미리 그린 이미지를 쓴다.
   문구·색을 바꾸면 폰트 TTF를 받아 아래처럼 다시 만든다:
 
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
+  FONT=file:///경로/EF_jejudoldam.ttf
+  shot() { "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
     --allow-file-access-from-files --default-background-color=00000000 \
-    --window-size=2500,720 --hide-scrollbars --timeout=5000 \
-    --screenshot=public/frame-title.png "file://$PWD/scripts/frame-title.html?font=file:///경로/EF_jejudoldam.ttf"
+    --window-size=$1 --hide-scrollbars --timeout=5000 \
+    --screenshot=public/$2 "file://$PWD/scripts/frame-title.html?font=$FONT$3"; }
+  shot 2500,720 frame-title.png
 -->
 <style>
   html, body { margin: 0; background: transparent; }
@@ -18,7 +20,7 @@
 <script>
   const TOP = "SSAFY 16기";
   const MAIN = "수료 축하합니다!";
-  const CREAM = "#fff6dc";
+  const CREAM = "#f0f0f0";
   const NAVY = "#1d1b4b";
   const SKY = "#7fcdf7"; // 16기 메인컬러
   const SKY_DOT = "#4fb0ea";
@@ -89,8 +91,8 @@
     });
   }
 
-  const fontUrl = new URLSearchParams(location.search).get("font");
-  new FontFace("Title", `url("${fontUrl}")`).load().then((font) => {
+  const params = new URLSearchParams(location.search);
+  new FontFace("Title", `url("${params.get("font")}")`).load().then((font) => {
     document.fonts.add(font);
     draw();
   });

@@ -21,19 +21,19 @@ const VIDEO_HEIGHT = 720;
 const V_TRIGGER_DELAY_MS = 300;
 const COUNTDOWN_START = 3;
 const STICKER_SCALE = 0.14; // 화면 짧은 변 대비 스티커 크기 (미리보기 = 사진)
-const HEART_BURST_DURATION_MS = 1000;
-const HEART_BURST_INTERVAL_MS = 450;
+const HEART_BURST_DURATION_MS = 2800;
+const HEART_BURST_INTERVAL_MS = 1400;
 const GESTURE_SCORE_THRESHOLD = 0.65;
 const MEDIAPIPE_TASKS_VERSION = "0.10.35";
 const GESTURE_RECOGNIZER_MODEL =
   "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task";
 const MEDIAPIPE_WASM_PATH = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_TASKS_VERSION}/wasm`;
 const HEART_PARTICLES = [
-  { x: -96, y: -80, size: 42, rotate: -18, delay: 0 },
-  { x: -48, y: -120, size: 34, rotate: 16, delay: 80 },
-  { x: 0, y: -96, size: 54, rotate: -8, delay: 30 },
-  { x: 54, y: -128, size: 38, rotate: 20, delay: 130 },
-  { x: 98, y: -70, size: 32, rotate: -14, delay: 190 },
+  { x: -96, y: -80, size: 30, delay: 0 },
+  { x: -48, y: -120, size: 24, delay: 350 },
+  { x: 0, y: -96, size: 29, delay: 150 },
+  { x: 54, y: -128, size: 27, delay: 550 },
+  { x: 98, y: -70, size: 23, delay: 750 },
 ] as const;
 
 type Sticker = {
@@ -98,6 +98,7 @@ type HeartBurst = {
   x: number;
   y: number;
   startedAt: number;
+  kinds: number[]; // 하트마다 랜덤으로 고른 HEART_IMAGES 번호
 };
 
 // px-*.svg 는 scripts/stickers.mjs 로 만든다. cute-*.png 는 AI로 생성한 그림을 오려 내고 노트북만 갤럭시북으로 고친 것이다.
@@ -167,19 +168,16 @@ function findHandByGesture(results: GestureRecognizerResult, gestureName: string
   return gestureIndex === -1 ? null : results.landmarks[gestureIndex] ?? null;
 }
 
-// 진주빛 풍선 하트. scripts/pearl-heart.py 로 만든다.
-let heartImage: HTMLImageElement | null = null;
+const HEART_IMAGES = ["/stickers/px-burst-empty.svg", "/stickers/px-burst-flat.svg", "/stickers/px-burst-shiny.svg"];
+const heartImages: HTMLImageElement[] = [];
 
-function drawHeart(context: CanvasRenderingContext2D, x: number, y: number, size: number, rotate: number, alpha: number) {
-  if (!heartImage) {
-    return;
-  }
+function drawHeart(context: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, size: number, alpha: number) {
+  const width = size * 1.4;
+  const height = (width * image.height) / image.width;
 
   context.save();
-  context.translate(x, y);
-  context.rotate((rotate * Math.PI) / 180);
   context.globalAlpha = alpha;
-  context.drawImage(heartImage, -size * 0.8, -size * 0.8, size * 1.6, size * 1.6);
+  context.drawImage(image, x - width / 2, y - height / 2, width, height);
   context.restore();
 }
 
@@ -196,22 +194,23 @@ function drawHeartBursts(
   mirrorX = false,
 ) {
   heartBursts.forEach((burst) => {
-    HEART_PARTICLES.forEach((particle) => {
+    HEART_PARTICLES.forEach((particle, index) => {
       const elapsed = now - burst.startedAt - particle.delay;
+      const image = heartImages[burst.kinds[index]];
 
-      if (elapsed < 0) {
+      if (elapsed < 0 || !image) {
         return;
       }
 
       const progress = Math.min(elapsed / (HEART_BURST_DURATION_MS - particle.delay), 1);
-      const easeOut = 1 - Math.pow(1 - progress, 3);
+      const easeOut = 1 - Math.pow(1 - progress, 2);
       const alpha = progress < 0.18 ? progress / 0.18 : 1 - Math.max(progress - 0.72, 0) / 0.28;
       const burstX = mirrorX ? 1 - burst.x : burst.x;
       const x = burstX * canvasWidth + particle.x * easeOut;
       const y = burst.y * canvasHeight + particle.y * easeOut;
       const size = particle.size * (0.45 + easeOut * 0.75);
 
-      drawHeart(context, x, y, size, particle.rotate + easeOut * 28, Math.max(alpha, 0));
+      drawHeart(context, image, x, y, size, Math.max(alpha, 0));
     });
   });
 }
@@ -390,7 +389,9 @@ export default function Camera({ onCapture }: CameraProps) {
     const x = (thumbTip.x + indexTip.x) / 2;
     const y = Math.min((thumbTip.y + indexTip.y) / 2 + 0.08, 0.82);
 
-    heartBurstsRef.current = [...heartBurstsRef.current, { id, x, y, startedAt }];
+    const kinds = HEART_PARTICLES.map(() => Math.floor(Math.random() * HEART_IMAGES.length));
+
+    heartBurstsRef.current = [...heartBurstsRef.current, { id, x, y, startedAt, kinds }];
     lastHeartBurstAtRef.current = startedAt;
   }, []);
 
@@ -743,12 +744,14 @@ export default function Camera({ onCapture }: CameraProps) {
 
     const observer = new ResizeObserver(render);
     observer.observe(preview);
-    void loadStickerImage("/pearl-heart.png").then(
-      (image) => {
-        heartImage = image;
-      },
-      () => undefined,
-    );
+    HEART_IMAGES.forEach((src, index) => {
+      loadStickerImage(src).then(
+        (image) => {
+          heartImages[index] = image;
+        },
+        () => undefined,
+      );
+    });
     void prepareFrame().then(() => {
       ready = true;
       render();

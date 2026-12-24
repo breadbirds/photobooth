@@ -1,22 +1,11 @@
 import { NextResponse } from 'next/server';
-import { createClient } from 'redis';
+import { requestPhotoStore } from '@/lib/photoStore';
 
 const JPEG_PREFIX = 'data:image/jpeg;base64,';
 
 type UploadRequest = {
     image?: unknown;
 };
-
-let redisClient: ReturnType<typeof createClient> | null = null;
-
-async function getRedisClient() {
-    if (!redisClient) {
-        redisClient = createClient({ url: process.env.REDIS_URL });
-        redisClient.on('error', (err) => console.error('Redis error:', err));
-        await redisClient.connect();
-    }
-    return redisClient;
-}
 
 export async function POST(request: Request) {
     const body = (await request.json().catch(() => null)) as UploadRequest | null;
@@ -33,20 +22,15 @@ export async function POST(request: Request) {
     }
 
     const photoId = crypto.randomUUID();
-    const photoKey = `photo:${photoId}`;
 
     try {
-        const redis = await getRedisClient();
-        await redis.setEx(
-            photoKey,
-            70, // TTL: QR 모달 60초 + 마지막 순간 스캔 여유 10초
-            JSON.stringify({
-                image: `data:image/jpeg;base64,${base64}`,
-                contentType: 'image/jpeg',
-            })
-        );
+        const stored = await requestPhotoStore(photoId, { method: 'PUT', body: buffer });
+
+        if (!stored.ok) {
+            throw new Error(`Photo store responded ${stored.status}`);
+        }
     } catch (error) {
-        console.error('Failed to store photo in Redis:', error);
+        console.error('Failed to store photo:', error);
         return new NextResponse(null, { status: 500 });
     }
 

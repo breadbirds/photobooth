@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Countdown from "./Countdown";
 import { displayFont, drawFrame, loadStickerImage, prepareFrame } from "./frame";
+import { playShutterSound } from "./shutterSound";
 
 type CameraProps = {
   onCapture: (image: string) => void;
@@ -519,6 +520,8 @@ export default function Camera({ onCapture }: CameraProps) {
     heartBurstsRef.current = filterActiveHeartBursts(heartBurstsRef.current, now);
     drawHeartBursts(context, heartBurstsRef.current, videoWidth, videoHeight, now, true);
     context.restore();
+
+    playShutterSound();
 
     const composeStickers = async () => {
       await prepareFrame();

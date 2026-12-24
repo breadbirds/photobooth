@@ -1,0 +1,8 @@
+{
+  "name": "photobooth-server",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "redis": "^6.0.0"
+  }
+}

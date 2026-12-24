@@ -1,0 +1,31 @@
+# 서버의 ~/photobooth-redis 에서 실행한다. redis.conf, password, token 은 비밀값이라 서버에만 있다.
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: photobooth-redis
+    user: "1001:1001" # 서버의 ubuntu 계정. 비밀값 파일(600)을 읽으려면 같아야 한다.
+    command: redis-server /etc/redis.conf
+    restart: unless-stopped
+    mem_limit: 700m
+    volumes:
+      - ./redis.conf:/etc/redis.conf:ro
+    tmpfs:
+      - /data
+    logging: &logging
+      options:
+        max-size: 10m
+        max-file: "2"
+  api:
+    build: .
+    container_name: photobooth-api
+    user: "1001:1001"
+    restart: unless-stopped
+    mem_limit: 300m
+    depends_on:
+      - redis
+    ports:
+      - "127.0.0.1:8793:8793"
+    volumes:
+      - ./password:/run/secrets/password:ro
+      - ./token:/run/secrets/token:ro
+    logging: *logging

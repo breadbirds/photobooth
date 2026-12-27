@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Countdown from "./Countdown";
 import { displayFont, drawFrame, getTitleSize, loadStickerImage, prepareFrame } from "./frame";
+import { logEvent } from "./log";
 import { playShutterSound } from "./shutterSound";
 import { recordFrames } from "./timelapse";
 
@@ -18,6 +19,8 @@ type Landmark = Pick<NormalizedLandmark, "x" | "y">;
 
 const VIDEO_WIDTH = 1280;
 const VIDEO_HEIGHT = 720;
+const PUSH_LOG_INTERVAL_MS = 5000; // 미는 동안 계속 기록하지 않는다.
+const FPS_LOG_INTERVAL_MS = 60000;
 const V_TRIGGER_DELAY_MS = 300;
 const COUNTDOWN_START = 3;
 const MAX_STICKERS = 20;
@@ -25,10 +28,16 @@ const STICKER_SCALE = 0.14; // 화면 짧은 변 대비 스티커 크기 (미리
 const HEART_BURST_DURATION_MS = 2800;
 const HEART_BURST_INTERVAL_MS = 1400;
 const GESTURE_SCORE_THRESHOLD = 0.65;
-const MEDIAPIPE_TASKS_VERSION = "0.10.35";
-const GESTURE_RECOGNIZER_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task";
-const MEDIAPIPE_WASM_PATH = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_TASKS_VERSION}/wasm`;
+// 교실 인터넷이 외부 주소를 막아도 되도록 손 인식 파일을 직접 제공한다.
+const GESTURE_RECOGNIZER_MODEL = "/mediapipe/gesture_recognizer.task";
+const MEDIAPIPE_WASM_PATH = "/mediapipe/wasm";
+const CAMERA_ERRORS: Record<string, string> = {
+  NotAllowedError: "카메라가 막혀 있어요. 주소창에서 카메라를 허용해 주세요.",
+  NotFoundError: "카메라를 찾지 못했어요. 연결선을 확인해 주세요.",
+  NotReadableError: "다른 프로그램이 카메라를 쓰고 있어요. 그 프로그램을 꺼 주세요.",
+  Disconnected: "카메라 연결이 끊겼어요. 연결선을 확인해 주세요.",
+};
+const LOAD_ERROR = "준비하지 못했어요. 인터넷 연결을 확인해 주세요.";
 const HEARTS_PER_BURST = 6;
 const HEART_SPREAD = 400; // 하트가 퍼지는 가로 폭 (카메라 영상 1280 기준)
 
@@ -296,6 +305,7 @@ export default function Camera({ onCapture }: CameraProps) {
   const handPointsRef = useRef<(Landmark | null)[][]>([]);
   const lastHandsAtRef = useRef(0);
   const lastThumbSpawnAtRef = useRef(0);
+  const lastPushLogAtRef = useRef(0);
   const isDraggingRef = useRef(false);
   const activePointerIdRef = useRef<number | null>(null);
   const activeStickerIdRef = useRef<string | null>(null);
@@ -304,6 +314,7 @@ export default function Camera({ onCapture }: CameraProps) {
   const [countdown, setCountdown] = useState(COUNTDOWN_START);
   const [message, setMessage] = useState("카메라 준비 중…");
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [hasConfetti, setHasConfetti] = useState(confettiOn);
   const [stickers, setStickers] = useState<StickerInstance[]>([]);
   const [activeStickerId, setActiveStickerId] = useState<string | null>(null);
@@ -336,6 +347,7 @@ export default function Camera({ onCapture }: CameraProps) {
       movedAt: 0,
     };
 
+    logEvent("sticker", { sticker: stickerId, by: at ? "hand" : "touch" });
     drift(motion);
     loadStickerImage(asset.src).then(
       (image) => {
@@ -359,6 +371,7 @@ export default function Camera({ onCapture }: CameraProps) {
   }, []);
 
   const removeSticker = useCallback((id: string) => {
+    logEvent("sticker_remove");
     motionsRef.current.delete(id);
     setStickers((current) => current.filter((sticker) => sticker.id !== id));
     selectSticker(null);
@@ -366,10 +379,12 @@ export default function Camera({ onCapture }: CameraProps) {
 
   const toggleConfetti = () => {
     confettiOn = !confettiOn;
+    logEvent("confetti", { on: confettiOn });
     setHasConfetti(confettiOn);
   };
 
   const clearStickers = useCallback(() => {
+    logEvent("sticker_clear", { stickers: motionsRef.current.size });
     motionsRef.current.clear();
     setStickers([]);
     selectSticker(null);
@@ -436,6 +451,11 @@ export default function Camera({ onCapture }: CameraProps) {
 
           motion.vx = vx * limit;
           motion.vy = vy * limit;
+
+          if (now - lastPushLogAtRef.current > PUSH_LOG_INTERVAL_MS) {
+            lastPushLogAtRef.current = now;
+            logEvent("hand_push");
+          }
         });
       });
     });
@@ -456,6 +476,8 @@ export default function Camera({ onCapture }: CameraProps) {
       return;
     }
 
+    logEvent("dock_page");
+
     const end = list.scrollWidth - list.clientWidth;
     const atEdge = direction === 1 ? list.scrollLeft >= end - 2 : list.scrollLeft <= 2;
     const left = atEdge ? (direction === 1 ? 0 : end) : list.scrollLeft + direction * list.clientWidth;
@@ -470,6 +492,8 @@ export default function Camera({ onCapture }: CameraProps) {
     if (!thumbTip || !indexTip) {
       return;
     }
+
+    logEvent("heart");
 
     const id = crypto.randomUUID();
     const startedAt = Date.now();
@@ -565,6 +589,8 @@ export default function Camera({ onCapture }: CameraProps) {
       return;
     }
 
+    logEvent("sticker_drag");
+
     const speed = Math.hypot(motion.vx, motion.vy);
 
     if (performance.now() - motion.movedAt > 100 || speed < DRIFT_SPEED) {
@@ -634,6 +660,7 @@ export default function Camera({ onCapture }: CameraProps) {
     }
 
     playShutterSound();
+    logEvent("shoot", { stickers: motionsRef.current.size, confetti: confettiOn });
 
     void prepareFrame().then(() => {
       drawScene(context, canvas.width, canvas.height);
@@ -650,6 +677,7 @@ export default function Camera({ onCapture }: CameraProps) {
 
     vTriggerPendingRef.current = false;
 
+    logEvent("countdown");
     stateRef.current = "countdown";
     captureTriggeredRef.current = false;
     setScreenState("countdown");
@@ -665,6 +693,7 @@ export default function Camera({ onCapture }: CameraProps) {
 
     vTriggerPendingRef.current = false;
 
+    logEvent("cancel");
     stateRef.current = "camera";
     setScreenState("camera");
     setCountdown(COUNTDOWN_START);
@@ -709,7 +738,7 @@ export default function Camera({ onCapture }: CameraProps) {
     }
   }, [drawScene]);
 
-  // 스티커와 색종이를 둥둥 떠다니게 한다. 벽에 닿으면 살살 튕기고, 축하 문구와 화면 가운데는 피하고, 던진 속도는 서서히 기본 속도로 줄어든다.
+  // 스티커와 색종이를 둥둥 떠다니게 한다. 벽에 닿으면 살살 튕기고, 축하 문구는 피하고, 화면 가운데는 가끔만 지나가고, 던진 속도는 서서히 기본 속도로 줄어든다.
   useEffect(() => {
     let animationFrameId = 0;
     let last = performance.now();
@@ -740,7 +769,8 @@ export default function Camera({ onCapture }: CameraProps) {
 
             const fromCenter = motion.x - 0.5;
 
-            if (Math.abs(fromCenter) < CENTER_WIDTH) {
+            // 스티커마다 돌아가며 가끔은 밀지 않아서 가운데를 지나간다.
+            if (Math.abs(fromCenter) < CENTER_WIDTH && Math.sin(now / 15000 + motion.phase) < 0.8) {
               motion.vx += (fromCenter < 0 ? -1 : 1) * CENTER_PUSH * (1 - Math.abs(fromCenter) / CENTER_WIDTH) * seconds;
             }
 
@@ -882,6 +912,9 @@ export default function Camera({ onCapture }: CameraProps) {
     let gestureRecognizer: GestureRecognizer | null = null;
     let stream: MediaStream | null = null;
     let animationFrameId: number | null = null;
+    let frames = 0;
+    let framesSince = 0;
+    const openedAt = performance.now();
 
     const drawHearts = () => {
       const canvas = canvasRef.current;
@@ -950,6 +983,11 @@ export default function Camera({ onCapture }: CameraProps) {
       }
     };
 
+    const showCameraError = (name: string) => {
+      logEvent("camera_error", { name });
+      setError(CAMERA_ERRORS[name] ?? LOAD_ERROR);
+    };
+
     const setup = async () => {
       try {
         const video = videoRef.current;
@@ -986,8 +1024,22 @@ export default function Camera({ onCapture }: CameraProps) {
           audio: false,
         });
 
+        // 준비하는 사이 화면이 바뀌었으면 방금 켠 카메라를 끈다.
+        if (!active) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+
+        stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+          if (active) {
+            showCameraError("Disconnected");
+          }
+        });
         video.srcObject = stream;
         await video.play();
+
+        framesSince = performance.now();
+        logEvent("ready", { ms: Math.round(framesSince - openedAt) });
 
         const recognizeFrame = () => {
           if (!active || !gestureRecognizer || !videoRef.current) {
@@ -998,13 +1050,23 @@ export default function Camera({ onCapture }: CameraProps) {
             handleResults(recognizeGestureForVideo(gestureRecognizer, videoRef.current));
           }
 
+          // 노트북이 버거워하는지 알 수 있게 1분마다 초당 인식 횟수를 남긴다.
+          frames += 1;
+          const elapsed = performance.now() - framesSince;
+
+          if (elapsed > FPS_LOG_INTERVAL_MS) {
+            logEvent("fps", { fps: Math.round((frames * 1000) / elapsed) });
+            frames = 0;
+            framesSince = performance.now();
+          }
+
           animationFrameId = window.requestAnimationFrame(recognizeFrame);
         };
 
         recognizeFrame();
-      } catch {
+      } catch (reason) {
         if (active) {
-          setError("카메라 권한이 필요해요. 브라우저 설정에서 허용해 주세요.");
+          showCameraError(reason instanceof Error ? reason.name : "unknown");
         }
       }
     };
@@ -1025,7 +1087,7 @@ export default function Camera({ onCapture }: CameraProps) {
       });
       gestureRecognizer?.close();
     };
-  }, [cancelCountdown, handleHands, showHeartBurst, startCountdown]);
+  }, [attempt, cancelCountdown, handleHands, showHeartBurst, startCountdown]);
 
   return (
     <div
@@ -1121,6 +1183,19 @@ export default function Camera({ onCapture }: CameraProps) {
           <p className={`${displayFont.className} kitsch-text text-[max(1.25rem,3.4vmin)] leading-none ${error ? "text-[#ff3b5c]" : "text-[#ff4fa0]"}`}>
             {error || message}
           </p>
+        ) : null}
+        {error ? (
+          <button
+            type="button"
+            onClick={() => {
+              setError("");
+              setMessage("카메라 준비 중…");
+              setAttempt((current) => current + 1);
+            }}
+            className={`${displayFont.className} dock-button pointer-events-auto bg-[#ffd60a]`}
+          >
+            다시 시도
+          </button>
         ) : null}
         {/* 찍는 순간에는 화면을 비운다. */}
         {screenState === "countdown" ? null : (

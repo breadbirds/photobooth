@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { displayFont } from "./frame";
+import { logEvent } from "./log";
 
 type PhotoSaverProps = {
   id: string;
@@ -32,6 +33,8 @@ export default function PhotoSaver({ id }: PhotoSaverProps) {
     let active = true;
     let url = "";
 
+    logEvent("phone_open", { photo: id, os: isIOS() ? "iPhone" : navigator.userAgent.includes("Android") ? "Android" : "other" });
+
     fetch(`/api/download/${encodeURIComponent(id)}`)
       .then(async (response) => {
         if (!response.ok) {
@@ -47,6 +50,7 @@ export default function PhotoSaver({ id }: PhotoSaverProps) {
       })
       .catch((reason: unknown) => {
         if (active) {
+          logEvent("phone_failed", { photo: id });
           setError(reason instanceof Error && !(reason instanceof TypeError) ? reason.message : "사진을 불러오지 못했어요. 새로고침해 주세요.");
         }
       });
@@ -76,6 +80,7 @@ export default function PhotoSaver({ id }: PhotoSaverProps) {
         url = URL.createObjectURL(blob);
         setVideo({ file: new File([blob], "ssafy-photobooth.mp4", { type: "video/mp4" }), url });
       } else if (Date.now() - startedAt > VIDEO_WAIT_MS) {
+        logEvent("phone_no_video", { photo: id });
         setVideoMissing(true);
       } else {
         timer = window.setTimeout(check, VIDEO_POLL_MS);
@@ -92,6 +97,8 @@ export default function PhotoSaver({ id }: PhotoSaverProps) {
   }, [id]);
 
   const save = ({ file, url }: SavedFile) => {
+    logEvent(file.type === "video/mp4" ? "save_video" : "save_photo", { photo: id });
+
     // 아이폰은 다운로드하면 파일 앱에 들어가서, 공유 창의 "이미지 저장", "비디오 저장"으로 앨범에 넣는다.
     if (isIOS() && navigator.canShare?.({ files: [file] })) {
       navigator.share({ files: [file] }).catch(() => undefined);

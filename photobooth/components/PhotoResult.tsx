@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import { displayFont } from "./frame";
+import { logEvent } from "./log";
 import QRModal from "./QRModal";
 import { uploadTimelapse } from "./timelapse";
 
@@ -39,7 +40,8 @@ async function uploadPhoto(image: string) {
     throw new Error("Invalid upload response");
   }
 
-  return data.url;
+  // 서버는 nginx 뒤에 있어 자기 주소를 모른다. 지금 접속한 주소로 QR을 만든다.
+  return new URL(data.url, window.location.origin).href;
 }
 
 export default function PhotoResult({ image, timelapse, onRetake }: PhotoResultProps) {
@@ -74,16 +76,19 @@ export default function PhotoResult({ image, timelapse, onRetake }: PhotoResultP
   // 버튼을 누르지 않아도 찍자마자 QR을 띄운다.
   useEffect(() => {
     let active = true;
+    const startedAt = performance.now();
 
     uploadPhoto(image)
       .then((url) => {
         if (active) {
+          logEvent("qr", { ms: Math.round(performance.now() - startedAt), photo: url.split("/").pop() ?? "" });
           setBlobUrl(url);
           void uploadTimelapse(url, timelapse);
         }
       })
       .catch(() => {
         if (active) {
+          logEvent("upload_failed");
           setError("QR을 만들지 못했어요. 다시 눌러 주세요.");
           setSecondsLeft(IDLE_SECONDS);
         }

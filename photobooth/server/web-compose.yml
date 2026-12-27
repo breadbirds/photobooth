@@ -1,0 +1,31 @@
+# 오라클 서버의 ~/photobooth-web 에서 compose.yml 로 쓴다. web/ 에는 .next/standalone, public, .next/static, web.Dockerfile 을 넣는다.
+name: photobooth-web
+services:
+  redis:
+    image: redis:7-alpine
+    user: "1001:1001"
+    command: redis-server /etc/redis.conf
+    restart: unless-stopped
+    mem_limit: 900m
+    volumes: ["./redis.conf:/etc/redis.conf:ro"]
+    tmpfs: ["/data"]
+    logging: &logging { options: { max-size: 10m, max-file: "2" } }
+  api:
+    build: .
+    user: "1001:1001"
+    restart: unless-stopped
+    mem_limit: 300m
+    depends_on: [redis]
+    ports: ["127.0.0.1:8795:8793"]
+    volumes: ["./password:/run/secrets/password:ro", "./token:/run/secrets/token:ro", "./logs:/logs"]
+    tmpfs: ["/tmp"]
+    logging: *logging
+  web:
+    build: ./web
+    container_name: photobooth-web
+    restart: unless-stopped
+    mem_limit: 500m
+    depends_on: [api]
+    ports: ["127.0.0.1:8794:3000"]
+    env_file: web.env
+    logging: *logging

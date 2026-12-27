@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "mediapipe": "mkdir -p public/mediapipe/wasm && cp node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.* node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_nosimd_internal.* public/mediapipe/wasm/",
+    "predev": "npm run mediapipe",
     "dev": "next dev",
+    "prebuild": "npm run mediapipe",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"

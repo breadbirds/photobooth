@@ -1,4 +1,4 @@
-# 서버의 ~/photobooth-redis 에서 실행한다. redis.conf, password, token 은 비밀값이라 서버에만 있다.
+# 예비용 Vercel 사이트가 쓰는 저장소. 서버의 ~/photobooth-redis 에서 실행한다. redis.conf, password, token 은 비밀값이라 서버에만 있다.
 services:
   redis:
     image: redis:7-alpine
@@ -28,6 +28,7 @@ services:
     volumes:
       - ./password:/run/secrets/password:ro
       - ./token:/run/secrets/token:ro
+      - ./logs:/logs # 익명 사용 기록. 먼저 mkdir logs 로 만들어 둔다.
     tmpfs:
       - /tmp # 영상을 디스크에 남기지 않는다.
     logging: *logging

@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# 빌드할 때 node_modules에서 복사한다 (npm run mediapipe)
+/public/mediapipe/wasm

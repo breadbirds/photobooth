@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { displayFont } from "./frame";
+import { logEvent } from "./log";
 
 type QRModalProps = {
   image: string;
@@ -54,6 +55,10 @@ export default function QRModal({ image, timelapse, url, onClose }: QRModalProps
 
     timelapse
       .then((video) => {
+        if (active && !video) {
+          logEvent("no_timelapse");
+        }
+
         if (active && video) {
           objectUrl = URL.createObjectURL(video);
           setVideoUrl(objectUrl);
@@ -68,7 +73,10 @@ export default function QRModal({ image, timelapse, url, onClose }: QRModalProps
   }, [timelapse]);
 
   useEffect(() => {
-    const closeTimer = window.setTimeout(onClose, QR_SECONDS * 1000);
+    const closeTimer = window.setTimeout(() => {
+      logEvent("qr_close", { by: "timeout" });
+      onClose();
+    }, QR_SECONDS * 1000);
     const interval = window.setInterval(() => {
       setSecondsLeft((current) => Math.max(0, current - 1));
     }, 1000);
@@ -120,7 +128,14 @@ export default function QRModal({ image, timelapse, url, onClose }: QRModalProps
           )}
           <p className="text-[max(1rem,2.6vmin)]">{secondsLeft}초 뒤 사진이 사라져요</p>
           {error ? <p className="text-[max(1rem,2.4vmin)] text-[#ff3b5c]">{error}</p> : null}
-          <button type="button" onClick={onClose} className="dock-button bg-[#ffd60a]">
+          <button
+            type="button"
+            onClick={() => {
+              logEvent("qr_close", { by: "button", secondsLeft });
+              onClose();
+            }}
+            className="dock-button bg-[#ffd60a]"
+          >
             닫기
           </button>
         </div>

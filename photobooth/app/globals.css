@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
+  --background: #000000;
   --foreground: #171717;
 }
 
@@ -14,9 +14,15 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
+    --background: #000000;
     --foreground: #ededed;
   }
+}
+
+/* 휴대폰에서 끝까지 당겨도 바깥 배경이 드러나지 않게 한다. */
+html {
+  background: var(--background);
+  overscroll-behavior: none;
 }
 
 body {

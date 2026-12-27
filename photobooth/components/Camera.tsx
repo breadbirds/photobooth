@@ -19,7 +19,6 @@ type Landmark = Pick<NormalizedLandmark, "x" | "y">;
 
 const VIDEO_WIDTH = 1280;
 const VIDEO_HEIGHT = 720;
-const PUSH_LOG_INTERVAL_MS = 5000; // 미는 동안 계속 기록하지 않는다.
 const FPS_LOG_INTERVAL_MS = 60000;
 const V_TRIGGER_DELAY_MS = 300;
 const COUNTDOWN_START = 3;
@@ -27,6 +26,7 @@ const MAX_STICKERS = 20;
 const STICKER_SCALE = 0.14; // 화면 짧은 변 대비 스티커 크기 (미리보기 = 사진)
 const HEART_BURST_DURATION_MS = 2800;
 const HEART_BURST_INTERVAL_MS = 1400;
+const HEART_HAND_WIDTH = 0.08; // 이보다 가까우면 같은 손으로 본다(카메라 가로 대비)
 const GESTURE_SCORE_THRESHOLD = 0.65;
 // 교실 인터넷이 외부 주소를 막아도 되도록 손 인식 파일을 직접 제공한다.
 const GESTURE_RECOGNIZER_MODEL = "/mediapipe/gesture_recognizer.task";
@@ -73,16 +73,21 @@ const TITLE_EXIT_SPEED = 0.2; // 축하 문구에 닿은 스티커가 빠져나�
 const CENTER_WIDTH = 0.25; // 사람이 서는 가운데: 화면 중심에서 양옆으로 이만큼
 const CENTER_PUSH = 0.15; // 가운데에 들어온 스티커를 양옆으로 미는 힘
 const MAX_FLING_SPEED = 1.6;
-const HAND_PUSH_POINTS = [8, 9]; // 검지 끝, 손바닥 가운데
-const HAND_RADIUS = 0.05; // 손이 스티커에 닿았다고 보는 거리(짧은 변 대비)
-const HAND_PUSH_SPEED = 0.35;
+const FINGERS = [[8, 6], [12, 10], [16, 14], [20, 18]]; // 검지부터 새끼까지 [끝, 마디]
+const PALM = 9;
+const HAND_RADIUS = 0.03; // 손이 스티커에 닿았다고 보는 거리(짧은 변 대비)
+const HAND_FOLLOW_DISTANCE = 0.5; // 이보다 멀리 나타난 손은 다른 손으로 본다(짧은 변 대비)
+const HAND_CARRY = 0.65; // 손이 움직인 만큼 중 스티커가 따라가는 비율. 1이면 붙은 것처럼 움직인다.
+const HAND_STILL_SPEED = 0.12; // 이보다 느리면 손이 멈춘 것으로 본다.
+const HAND_LOG_INTERVAL_MS = 5000; // 쓸어 옮기는 동안 계속 기록하지 않는다.
+const SPREAD_PUSH = 0.6; // 겹친 스티커끼리 서로 밀어내는 힘
 const THUMB_SPAWN_INTERVAL_MS = 1200;
 // 화면에 보여 주는 손 모양 안내
 const GESTURE_GUIDE = [
   { emoji: "✌️", label: "찰칵" },
   { emoji: "✊", label: "촬영 취소" },
   { emoji: "👍", label: "스티커 꺼내기" },
-  { emoji: "🖐️", label: "스티커 밀기" },
+  { emoji: "🖐️", label: "스티커 옮기기" },
   { emoji: "🤟", label: "하트" },
 ];
 
@@ -214,7 +219,7 @@ function drawHeartBursts(
 
       const progress = Math.min(elapsed / (HEART_BURST_DURATION_MS - heart.delay), 1);
       const easeOut = 1 - Math.pow(1 - progress, 2);
-      const alpha = progress < 0.18 ? progress / 0.18 : 1 - Math.max(progress - 0.72, 0) / 0.28;
+      const alpha = progress < 0.04 ? progress / 0.04 : 1 - Math.max(progress - 0.72, 0) / 0.28;
       const burstX = mirrorX ? 1 - burst.x : burst.x;
       const x = burstX * canvasWidth + heart.x * (0.55 + easeOut * 0.45);
       const y = burst.y * canvasHeight + heart.y - heart.rise * easeOut;
@@ -295,17 +300,15 @@ export default function Camera({ onCapture }: CameraProps) {
   const captureTriggeredRef = useRef(false);
   const vTriggerPendingRef = useRef(false);
   const vTriggerTimeoutRef = useRef<number | null>(null);
-  const lastHeartBurstAtRef = useRef(0);
   const heartBurstsRef = useRef<HeartBurst[]>([]);
   const dragCenterOffsetRef = useRef({ x: 0, y: 0 });
   const dragStartRef = useRef({ x: 0, y: 0 });
   const hasDraggedRef = useRef(false);
   const motionsRef = useRef(new Map<string, Motion>());
   const stickerElementsRef = useRef(new Map<string, HTMLElement>());
-  const handPointsRef = useRef<(Landmark | null)[][]>([]);
-  const lastHandsAtRef = useRef(0);
+  const lastHandsRef = useRef<{ hands: Landmark[][]; seenAt: number }>({ hands: [], seenAt: 0 });
+  const lastHandLogAtRef = useRef(0);
   const lastThumbSpawnAtRef = useRef(0);
-  const lastPushLogAtRef = useRef(0);
   const isDraggingRef = useRef(false);
   const activePointerIdRef = useRef<number | null>(null);
   const activeStickerIdRef = useRef<string | null>(null);
@@ -390,7 +393,7 @@ export default function Camera({ onCapture }: CameraProps) {
     selectSticker(null);
   }, [selectSticker]);
 
-  // 카메라에 잡힌 손으로 스티커를 밀고, 엄지척을 하면 손 위치에 스티커를 꺼낸다.
+  // 카메라에 잡힌 손으로 스티커를 쓸어 옮기고, 엄지척을 하면 손 위치에 스티커를 꺼낸다.
   const handleHands = useCallback((results: GestureRecognizerResult) => {
     const preview = previewRef.current;
     const video = videoRef.current;
@@ -412,51 +415,76 @@ export default function Camera({ onCapture }: CameraProps) {
         : null;
 
     const now = performance.now();
-    const seconds = Math.max((now - lastHandsAtRef.current) / 1000, 0.008);
-    const hands = results.landmarks.map((hand) => HAND_PUSH_POINTS.map((index) => toScreen(hand[index])));
-    const previousHands = handPointsRef.current;
+    // 빨리 움직이면 손 모양을 잠깐 못 알아보므로 None 도 편 손으로 본다. ✌️ 같은 다른 손 모양에는 스티커가 움직이지 않는다.
+    const hands = results.landmarks
+      .filter((_, index) =>
+        ["Open_Palm", "Pointing_Up", "None"].includes(results.gestures[index]?.[0]?.categoryName ?? "None"),
+      )
+      .map((hand) => hand.flatMap((point) => toScreen(point) ?? []));
+    const { hands: previousHands, seenAt } = lastHandsRef.current;
+    const seconds = Math.max((now - seenAt) / 1000, 0.008);
 
-    lastHandsAtRef.current = now;
-    handPointsRef.current = hands;
+    // 손을 한두 번 놓쳐도 이어서 계산할 수 있게, 보였을 때만 기억한다.
+    if (hands.length > 0) {
+      lastHandsRef.current = { hands, seenAt: now };
+    }
 
     // 카운트다운 중에는 스티커가 고정된다.
     if (stateRef.current === "countdown") {
       return;
     }
 
-    hands.forEach((points, handIndex) => {
-      points.forEach((point, pointIndex) => {
-        if (!point) {
+    const distance = (a: Landmark, b: Landmark) => Math.hypot((a.x - b.x) * width, (a.y - b.y) * height) / unit;
+
+    // 손바닥이나 손가락이 닿은 동안만 손을 따라 쓸려 간다. 손보다 조금 느려서 계속 쓸면 미끄러져 빠지고, 손이 멈추면 같이 멈춘다.
+    hands.forEach((points) => {
+      const previous = previousHands
+        .filter((item) => distance(item[PALM], points[PALM]) < HAND_FOLLOW_DISTANCE)
+        .sort((a, b) => distance(a[PALM], points[PALM]) - distance(b[PALM], points[PALM]))[0];
+
+      // 끝이 마디보다 손목에서 멀면 편 손가락이다. 주먹은 편 손가락이 없어서 스티커에 닿지 않는다.
+      const openTips = FINGERS.filter(
+        ([tip, joint]) => distance(points[tip], points[0]) > distance(points[joint], points[0]),
+      ).map(([tip]) => tip);
+
+      if (!previous || seconds > 0.2 || openTips.length === 0) {
+        return;
+      }
+
+      const touching = [PALM, ...openTips];
+
+      motionsRef.current.forEach((motion, id) => {
+        // 스티커에 가장 가까운 손가락(또는 손바닥)의 움직임을 따른다.
+        const nearest = touching.reduce((best, index) =>
+          distance(motion, points[index]) < distance(motion, points[best]) ? index : best,
+        );
+        const point = points[nearest];
+        const before = previous[nearest];
+
+        if (id === activeStickerIdRef.current || distance(motion, point) > motion.size / 2 + HAND_RADIUS) {
           return;
         }
 
-        const previous = seconds < 0.2 ? previousHands[handIndex]?.[pointIndex] : null;
-        const handVx = previous ? ((point.x - previous.x) * width) / unit / seconds : 0;
-        const handVy = previous ? ((point.y - previous.y) * height) / unit / seconds : 0;
+        const handSpeed = distance(point, before) / seconds;
 
-        motionsRef.current.forEach((motion, id) => {
-          const dx = ((motion.x - point.x) * width) / unit;
-          const dy = ((motion.y - point.y) * height) / unit;
-          const distance = Math.hypot(dx, dy);
+        if (handSpeed < HAND_STILL_SPEED) {
+          const slow = Math.min(DRIFT_SPEED / Math.max(Math.hypot(motion.vx, motion.vy), 0.001), 1);
 
-          if (id === activeStickerIdRef.current || distance > motion.size / 2 + HAND_RADIUS) {
-            return;
-          }
+          motion.vx *= slow;
+          motion.vy *= slow;
+          return;
+        }
 
-          // 손 반대쪽으로 밀어내고, 손이 움직이던 속도를 더한다.
-          const angle = distance > 0.001 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
-          const vx = Math.cos(angle) * HAND_PUSH_SPEED + handVx;
-          const vy = Math.sin(angle) * HAND_PUSH_SPEED + handVy;
-          const limit = Math.min(MAX_FLING_SPEED / Math.hypot(vx, vy), 1);
+        const carry = (HAND_CARRY * Math.min(MAX_FLING_SPEED / handSpeed, 1)) / unit / seconds;
 
-          motion.vx = vx * limit;
-          motion.vy = vy * limit;
+        // 인식이 떨려도 덜컹거리지 않게 반씩 섞는다.
+        motion.vx = (motion.vx + (point.x - before.x) * width * carry) / 2;
+        motion.vy = (motion.vy + (point.y - before.y) * height * carry) / 2;
 
-          if (now - lastPushLogAtRef.current > PUSH_LOG_INTERVAL_MS) {
-            lastPushLogAtRef.current = now;
-            logEvent("hand_push");
-          }
-        });
+        if (now - lastHandLogAtRef.current > HAND_LOG_INTERVAL_MS) {
+          lastHandLogAtRef.current = now;
+          logEvent("hand_move");
+        }
       });
     });
 
@@ -493,11 +521,21 @@ export default function Camera({ onCapture }: CameraProps) {
       return;
     }
 
+    const startedAt = Date.now();
+    const x = (thumbTip.x + indexTip.x) / 2;
+
+    // 같은 손에서 방금 나왔으면 잠시 쉰다.
+    if (
+      heartBurstsRef.current.some(
+        (burst) => startedAt - burst.startedAt < HEART_BURST_INTERVAL_MS && Math.abs(burst.x - x) < HEART_HAND_WIDTH,
+      )
+    ) {
+      return;
+    }
+
     logEvent("heart");
 
     const id = crypto.randomUUID();
-    const startedAt = Date.now();
-    const x = (thumbTip.x + indexTip.x) / 2;
     const y = Math.min((thumbTip.y + indexTip.y) / 2 + 0.08, 0.82);
 
     // 가로로 고르게 나눈 자리마다 하나씩, 높이와 시간은 제각각으로 흩어 놓는다.
@@ -507,11 +545,10 @@ export default function Camera({ onCapture }: CameraProps) {
       y: (Math.random() - 0.5) * 100,
       rise: 110 + Math.random() * 130,
       size: 22 + Math.random() * 9,
-      delay: Math.random() * 900,
+      delay: index % 3 === 0 ? 0 : Math.random() * 500, // 두 개는 손 모양을 알아본 순간 바로 나온다.
     }));
 
     heartBurstsRef.current = [...heartBurstsRef.current, { id, x, y, startedAt, hearts }];
-    lastHeartBurstAtRef.current = startedAt;
   }, []);
 
   const updateStickerPosition = useCallback((clientX: number, clientY: number) => {
@@ -738,7 +775,7 @@ export default function Camera({ onCapture }: CameraProps) {
     }
   }, [drawScene]);
 
-  // 스티커와 색종이를 둥둥 떠다니게 한다. 벽에 닿으면 살살 튕기고, 축하 문구는 피하고, 화면 가운데는 가끔만 지나가고, 던진 속도는 서서히 기본 속도로 줄어든다.
+  // 스티커와 색종이를 둥둥 떠다니게 한다. 겹치면 서로 비키고, 벽에 닿으면 살살 튕기고, 축하 문구는 피하고, 화면 가운데는 가끔만 지나가고, 던진 속도는 서서히 기본 속도로 줄어든다.
   useEffect(() => {
     let animationFrameId = 0;
     let last = performance.now();
@@ -754,7 +791,29 @@ export default function Camera({ onCapture }: CameraProps) {
         const unit = Math.min(width, height);
         const title = getTitleSize(width, height);
 
-        motionsRef.current.forEach((motion, id) => {
+        const motions = [...motionsRef.current];
+
+        // 겹친 스티커는 서로 살살 밀어내서 뭉치지 않게 한다.
+        motions.forEach(([, a], index) => {
+          motions.slice(index + 1).forEach(([, b]) => {
+            const dx = ((b.x - a.x) * width) / unit;
+            const dy = ((b.y - a.y) * height) / unit;
+            const gap = Math.hypot(dx, dy);
+            const overlap = 1 - gap / ((a.size + b.size) / 2);
+
+            if (overlap > 0) {
+              const angle = gap > 0.001 ? Math.atan2(dy, dx) : a.phase;
+              const push = SPREAD_PUSH * overlap * seconds;
+
+              a.vx -= Math.cos(angle) * push;
+              a.vy -= Math.sin(angle) * push;
+              b.vx += Math.cos(angle) * push;
+              b.vy += Math.sin(angle) * push;
+            }
+          });
+        });
+
+        motions.forEach(([id, motion]) => {
           if (id !== activeStickerIdRef.current && stateRef.current !== "countdown") {
             const halfX = (motion.size * unit) / 2 / width;
             const halfY = (motion.size * unit) / 2 / height;
@@ -947,13 +1006,15 @@ export default function Camera({ onCapture }: CameraProps) {
 
       drawHearts();
       handleHands(results);
-      const iLoveYouHand = findHandByGesture(results, "ILoveYou");
       const hasVictory = hasGesture(results, "Victory");
       const hasClosedFist = hasGesture(results, "Closed_Fist");
 
-      if (iLoveYouHand && Date.now() - lastHeartBurstAtRef.current > HEART_BURST_INTERVAL_MS) {
-        showHeartBurst(iLoveYouHand);
-      }
+      // 여러 명이 함께 하트를 하면 손마다 하트가 나온다.
+      results.landmarks.forEach((hand, index) => {
+        if (results.gestures[index]?.[0]?.categoryName === "ILoveYou") {
+          showHeartBurst(hand);
+        }
+      });
 
       if (stateRef.current === "countdown") {
         if (hasClosedFist) {
@@ -1002,7 +1063,7 @@ export default function Camera({ onCapture }: CameraProps) {
             modelAssetPath: GESTURE_RECOGNIZER_MODEL,
           },
           runningMode: "VIDEO",
-          numHands: 2,
+          numHands: 2, // 늘릴수록 단체 사진에서 느려진다. 손 하나에 약 13ms.
           minHandDetectionConfidence: 0.7,
           minHandPresenceConfidence: 0.7,
           minTrackingConfidence: 0.7,

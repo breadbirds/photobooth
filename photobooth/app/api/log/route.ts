@@ -9,7 +9,7 @@ const EVENTS = new Set([
     'countdown',
     'dock_page',
     'fps',
-    'hand_push',
+    'hand_move',
     'heart',
     'no_timelapse',
     'open',

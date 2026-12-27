@@ -50,7 +50,7 @@ print("무엇을 썼나", [
   ["스티커 꺼낸 방법", count(of("sticker"), "by")],
   ["사진 한 장의 스티커 수", spread(shots, "stickers", "개")],
   ["손하트", of("heart").length],
-  ["손으로 스티커 밀기", of("hand_push").length],
+  ["손으로 스티커 옮기기", of("hand_move").length],
   ["터치로 스티커 끌기", of("sticker_drag").length],
   ["스티커 하나 지우기", of("sticker_remove").length],
   ["모두 지우기", of("sticker_clear").length],

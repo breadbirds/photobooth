@@ -2,7 +2,7 @@
 
 import QRCode from "qrcode";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { displayFont } from "./frame";
 import { logEvent } from "./log";
 
@@ -15,6 +15,56 @@ type QRModalProps = {
 
 const QR_SECONDS = 60;
 const PHOTO_SECONDS = 5; // 사진을 보여 준 뒤 카드를 뒤집어 타임랩스를 튼다.
+
+// 타임랩스와 재생 막대. 막대를 끌면 그 장면으로 간다.
+function Timelapse({ src }: { src: string }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const barRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let animationFrameId = 0;
+
+    const tick = () => {
+      const video = videoRef.current;
+
+      if (video && barRef.current && Number.isFinite(video.duration)) {
+        barRef.current.value = String(video.currentTime / video.duration);
+      }
+
+      animationFrameId = window.requestAnimationFrame(tick);
+    };
+
+    tick();
+
+    return () => window.cancelAnimationFrame(animationFrameId);
+  }, []);
+
+  const play = () => void videoRef.current?.play().catch(() => undefined);
+
+  return (
+    <>
+      <video ref={videoRef} src={src} aria-label="타임랩스" autoPlay loop muted playsInline className="h-full w-full object-cover" />
+      <input
+        ref={barRef}
+        type="range"
+        min={0}
+        max={1}
+        step="any"
+        defaultValue={0}
+        aria-label="영상 위치"
+        onPointerDown={() => videoRef.current?.pause()}
+        onPointerUp={play}
+        onPointerCancel={play}
+        onChange={(event) => {
+          if (videoRef.current && Number.isFinite(videoRef.current.duration)) {
+            videoRef.current.currentTime = Number(event.target.value) * videoRef.current.duration;
+          }
+        }}
+        className="absolute inset-x-[2vmin] bottom-[1vmin] h-[4vmin] cursor-pointer touch-none accent-[#ff4fa0]"
+      />
+    </>
+  );
+}
 
 export default function QRModal({ image, timelapse, url, onClose }: QRModalProps) {
   const [qrImage, setQrImage] = useState("");
@@ -105,7 +155,7 @@ export default function QRModal({ image, timelapse, url, onClose }: QRModalProps
             />
             <div className="absolute inset-0 rotate-y-180 overflow-hidden rounded-[2vmin] border-[1.2vmin] border-white bg-white shadow-[0_6px_0_#1d1b4b] backface-hidden">
               {isFlipped ? (
-                <video src={videoUrl} aria-label="타임랩스" autoPlay loop muted playsInline className="h-full w-full object-cover" />
+                <Timelapse src={videoUrl} />
               ) : null}
             </div>
           </div>

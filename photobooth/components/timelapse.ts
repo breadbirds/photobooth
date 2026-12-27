@@ -44,28 +44,34 @@ export function recordFrames(
 }
 
 // 담아 둔 장면을 빠르게 재생하면서 녹화한다. mp4로 녹화할 수 없는 브라우저에서는 만들지 않는다.
-export async function encodeTimelapse(frames: Blob[]): Promise<Blob | null> {
+export async function encodeTimelapse(photo: string, frames: Blob[]): Promise<Blob | null> {
   if (frames.length === 0 || !MediaRecorder.isTypeSupported(VIDEO_TYPE)) {
     return null;
   }
 
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
-  const first = await createImageBitmap(frames[0]);
+  const taken = await createImageBitmap(await (await fetch(photo)).blob());
 
   if (!context) {
     return null;
   }
 
-  canvas.width = first.width;
-  canvas.height = first.height;
+  // 도중에 전체 화면이 되면 장면마다 비율이 다르다. 모두 찍힌 사진의 비율에 맞춘다.
+  canvas.width = Math.round((VIDEO_HEIGHT * taken.width) / taken.height / 2) * 2;
+  canvas.height = VIDEO_HEIGHT;
+  taken.close();
 
   const draw = (image: ImageBitmap) => {
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const scale = Math.max(canvas.width / image.width, canvas.height / image.height);
+    const width = image.width * scale;
+    const height = image.height * scale;
+
+    context.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
     image.close();
   };
 
-  draw(first);
+  draw(await createImageBitmap(frames[0]));
 
   const chunks: Blob[] = [];
   const recorder = new MediaRecorder(canvas.captureStream(1000 / PLAYBACK_INTERVAL_MS), {

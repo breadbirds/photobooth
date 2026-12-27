@@ -15,7 +15,7 @@ export default function Home() {
 
   const handleCapture = (image: string, frames: Blob[]) => {
     setPhoto(image);
-    setTimelapse(encodeTimelapse(frames));
+    setTimelapse(encodeTimelapse(image, frames));
     setViewState("preview");
   };
 

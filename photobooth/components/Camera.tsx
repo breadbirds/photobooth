@@ -861,7 +861,7 @@ export default function Camera({ onCapture }: CameraProps) {
     let stream: MediaStream | null = null;
     let animationFrameId: number | null = null;
 
-    const drawHands = (results: GestureRecognizerResult) => {
+    const drawHearts = () => {
       const canvas = canvasRef.current;
       const video = videoRef.current;
 
@@ -879,15 +879,6 @@ export default function Camera({ onCapture }: CameraProps) {
       }
 
       context.clearRect(0, 0, canvas.width, canvas.height);
-      context.fillStyle = "rgba(255, 255, 255, 0.9)";
-
-      results.landmarks.forEach((hand) => {
-        hand.forEach((point) => {
-          context.beginPath();
-          context.arc(point.x * canvas.width, point.y * canvas.height, 5, 0, Math.PI * 2);
-          context.fill();
-        });
-      });
 
       const now = Date.now();
       heartBurstsRef.current = filterActiveHeartBursts(heartBurstsRef.current, now);
@@ -899,7 +890,7 @@ export default function Camera({ onCapture }: CameraProps) {
         return;
       }
 
-      drawHands(results);
+      drawHearts();
       handleHands(results);
       const iLoveYouHand = findHandByGesture(results, "ILoveYou");
       const hasVictory = hasGesture(results, "Victory");

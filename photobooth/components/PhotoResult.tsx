@@ -110,7 +110,7 @@ export default function PhotoResult({ image, timelapse, onRetake }: PhotoResultP
         className="h-full w-full object-contain"
       />
       {blobUrl ? (
-        <QRModal image={image} url={blobUrl} onClose={onRetake} />
+        <QRModal image={image} timelapse={timelapse} url={blobUrl} onClose={onRetake} />
       ) : (
         <div className="pointer-events-none absolute inset-x-0 bottom-[3vmin] z-40 flex flex-col items-center gap-[1.5vmin]">
           <p className={`${displayFont.className} dock-chip ${error ? "bg-[#ff3b5c]" : "bg-[#ff4fa0]"}`}>

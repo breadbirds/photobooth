@@ -37,19 +37,20 @@ export async function prepareFrame() {
   titleImage = await loadStickerImage(TITLE_IMAGE).catch(() => null);
 }
 
+// 축하 문구는 화면 위쪽 가운데에 붙는다.
+export function getTitleSize(width: number, height: number) {
+  const titleWidth = Math.min(Math.min(width, height) * 1.07, width * 0.56);
+
+  return { width: titleWidth, height: titleImage ? (titleWidth * titleImage.height) / titleImage.width : 0 };
+}
+
 // 프레임은 위쪽 축하 문구뿐이다. 나머지 꾸미기는 사용자가 붙이는 스티커가 맡는다.
 export function drawFrame(context: CanvasRenderingContext2D, width: number, height: number) {
   if (!titleImage) {
     return;
   }
 
-  const titleWidth = Math.min(Math.min(width, height) * 1.07, width * 0.56);
+  const title = getTitleSize(width, height);
 
-  context.drawImage(
-    titleImage,
-    (width - titleWidth) / 2,
-    0,
-    titleWidth,
-    (titleWidth * titleImage.height) / titleImage.width,
-  );
+  context.drawImage(titleImage, (width - title.width) / 2, 0, title.width, title.height);
 }

@@ -4,7 +4,7 @@ import { FilesetResolver, GestureRecognizer, type GestureRecognizerResult, type 
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Countdown from "./Countdown";
-import { displayFont, drawFrame, loadStickerImage, prepareFrame } from "./frame";
+import { displayFont, drawFrame, getTitleSize, loadStickerImage, prepareFrame } from "./frame";
 import { playShutterSound } from "./shutterSound";
 import { recordFrames } from "./timelapse";
 
@@ -60,6 +60,9 @@ type Motion = {
 
 const DRIFT_SPEED = 0.05;
 const BOUNCE = 0.25; // 벽에 부딪힌 뒤 남는 속도의 비율
+const TITLE_EXIT_SPEED = 0.2; // 축하 문구에 닿은 스티커가 빠져나가는 속도
+const CENTER_WIDTH = 0.25; // 사람이 서는 가운데: 화면 중심에서 양옆으로 이만큼
+const CENTER_PUSH = 0.15; // 가운데에 들어온 스티커를 양옆으로 미는 힘
 const MAX_FLING_SPEED = 1.6;
 const HAND_PUSH_POINTS = [8, 9]; // 검지 끝, 손바닥 가운데
 const HAND_RADIUS = 0.05; // 손이 스티커에 닿았다고 보는 거리(짧은 변 대비)
@@ -706,7 +709,7 @@ export default function Camera({ onCapture }: CameraProps) {
     }
   }, [drawScene]);
 
-  // 스티커와 색종이를 둥둥 떠다니게 한다. 벽에 닿으면 살살 튕기고, 던진 속도는 서서히 기본 속도로 줄어든다.
+  // 스티커와 색종이를 둥둥 떠다니게 한다. 벽에 닿으면 살살 튕기고, 축하 문구와 화면 가운데는 피하고, 던진 속도는 서서히 기본 속도로 줄어든다.
   useEffect(() => {
     let animationFrameId = 0;
     let last = performance.now();
@@ -720,6 +723,7 @@ export default function Camera({ onCapture }: CameraProps) {
       if (preview) {
         const { clientWidth: width, clientHeight: height } = preview;
         const unit = Math.min(width, height);
+        const title = getTitleSize(width, height);
 
         motionsRef.current.forEach((motion, id) => {
           if (id !== activeStickerIdRef.current && stateRef.current !== "countdown") {
@@ -732,6 +736,24 @@ export default function Camera({ onCapture }: CameraProps) {
 
               motion.vx *= slow;
               motion.vy *= slow;
+            }
+
+            const fromCenter = motion.x - 0.5;
+
+            if (Math.abs(fromCenter) < CENTER_WIDTH) {
+              motion.vx += (fromCenter < 0 ? -1 : 1) * CENTER_PUSH * (1 - Math.abs(fromCenter) / CENTER_WIDTH) * seconds;
+            }
+
+            // 축하 문구에 닿으면 가까운 쪽(옆이나 아래)으로 부드럽게 돌아 나간다.
+            const insideX = title.width / 2 / width + halfX - Math.abs(fromCenter);
+            const insideY = title.height / height + halfY - motion.y;
+
+            if (insideX > 0 && insideY > 0) {
+              if (insideX * width < insideY * height) {
+                motion.vx = (fromCenter < 0 ? -1 : 1) * Math.max(Math.abs(motion.vx) * BOUNCE, TITLE_EXIT_SPEED);
+              } else {
+                motion.vy = Math.max(Math.abs(motion.vy) * BOUNCE, TITLE_EXIT_SPEED);
+              }
             }
 
             motion.x += (motion.vx * unit * seconds) / width;

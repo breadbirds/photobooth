@@ -1281,7 +1281,7 @@ export default function Camera({ onCapture }: CameraProps) {
                 </button>
               </div>
               <div className="dock">
-                <button type="button" aria-label="이전 스티커" onClick={() => pageStickers(-1)} className="dock-button bg-[#7fcdf7]">
+                <button type="button" aria-label="이전 스티커" onClick={() => pageStickers(-1)} className="dock-button bg-[#c9b0ff]">
                   ◀
                 </button>
                 {/* 한 페이지에 11개(6.8vmin × 11). 손으로 밀어서 넘길 수도 있다. */}
@@ -1309,7 +1309,7 @@ export default function Camera({ onCapture }: CameraProps) {
                     </button>
                   ))}
                 </div>
-                <button type="button" aria-label="다음 스티커" onClick={() => pageStickers(1)} className="dock-button bg-[#7fcdf7]">
+                <button type="button" aria-label="다음 스티커" onClick={() => pageStickers(1)} className="dock-button bg-[#c9b0ff]">
                   ▶
                 </button>
               </div>

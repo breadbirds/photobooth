@@ -18,12 +18,12 @@
 </style>
 <canvas id="canvas" width="2820" height="720"></canvas>
 <script>
-  const TOP = "SSAFY 16기";
+  const TOP = "SSAFY 15기";
   const MAIN = "수료를 축하합니다!";
   const CREAM = "#f0f0f0";
   const NAVY = "#1d1b4b";
-  const SKY = "#7fcdf7"; // 16기 메인컬러
-  const SKY_DOT = "#4fb0ea";
+  const LILAC = "#c9b0ff";
+  const LILAC_DOT = "#a98bf0";
 
   const canvas = document.getElementById("canvas");
   const ctx = canvas.getContext("2d");
@@ -34,9 +34,9 @@
     const side = Math.round(size * 0.09);
     const t = tile.getContext("2d");
     tile.width = tile.height = side;
-    t.fillStyle = SKY;
+    t.fillStyle = LILAC;
     t.fillRect(0, 0, side, side);
-    t.fillStyle = SKY_DOT;
+    t.fillStyle = LILAC_DOT;
     [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]].forEach(([x, y]) => {
       t.beginPath();
       t.arc(x * side, y * side, side * 0.17, 0, Math.PI * 2);
